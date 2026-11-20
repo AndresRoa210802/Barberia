@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clínica de Psicología</title>
+  <!-- PWA -->
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#185FA5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Clínica Psi">
+  <link rel="apple-touch-icon" href="/icons/icon-192x192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css">
+</head>
+<body>
+
+<!-- ── APP ────────────────────────────────────────────────────────────────── -->
+<div id="pantalla-app" class="layout">
+
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <div class="logo"><span class="logo-icon"><i class="ti ti-brain"></i></span><span class="logo-text">Clínica Psi</span></div>
+      <nav id="nav-menu">
+        <button class="nav-item active" data-tab="agenda"><i class="ti ti-calendar-event"></i><span>Agenda</span></button>
+        <button class="nav-item" data-tab="pacientes"><i class="ti ti-users"></i><span>Pacientes</span></button>
+        <button class="nav-item admin-only" data-tab="psicolocos"><i class="ti ti-stethoscope"></i><span>Psicólogos</span></button>
+        <button class="nav-item" data-tab="resumen"><i class="ti ti-chart-bar"></i><span>Resumen</span></button>
+        
+        <button class="nav-item admin-only" data-tab="config"><i class="ti ti-settings"></i><span>Config</span></button>
+      </nav>
+    </div>
+    <div class="sidebar-bottom">
+      <div class="user-info">
+        <div class="user-avatar" id="sb-avatar">?</div>
+        <div><p id="sb-nombre" style="font-size:13px;font-weight:500">—</p><p id="sb-rol" style="font-size:11px;color:var(--muted)">—</p></div>
+      </div>
+      <button class="btn-logout" onclick="logout()"><i class="ti ti-logout"></i> Salir</button>
+    </div>
+  </aside>
+
+  <main class="main">
+
+    <!-- AGENDA -->
+    <section class="tab-section active" id="tab-agenda">
+      <div class="page-header">
+        <div><h1>Agenda</h1><p class="subtitle" id="fecha-hoy"></p></div>
+        <button class="btn btn-primary" onclick="abrirModalCita()"><i class="ti ti-plus"></i> Nueva cita</button>
+      </div>
+      <div class="filter-bar">
+        <button class="chip active" onclick="setFiltro('todas',this)">Todas</button>
+        <button class="chip" onclick="setFiltro('hoy',this)">Hoy</button>
+        <button class="chip" onclick="setFiltro('semana',this)">Esta semana</button>
+        <button class="chip" onclick="setFiltro('pendiente',this)">Pendientes</button>
+      </div>
+      <div id="lista-citas"></div>
+    </section>
+
+    <!-- PACIENTES -->
+    <section class="tab-section" id="tab-pacientes">
+      <div class="page-header">
+        <div><h1>Pacientes</h1><p class="subtitle" id="total-pacientes"></p></div>
+        <button class="btn btn-primary" onclick="abrirModalPaciente()"><i class="ti ti-user-plus"></i> Nuevo paciente</button>
+      </div>
+      <div class="search-bar"><i class="ti ti-search"></i><input type="text" id="buscador-pac" placeholder="Buscar por nombre o teléfono..." oninput="renderPacientes(this.value)"></div>
+      <div id="lista-pacientes"></div>
+    </section>
+
+    <!-- PSICÓLOGOS (solo admin) -->
+    <section class="tab-section" id="tab-psicolocos">
+      <div class="page-header">
+        <div><h1>Psicólogos</h1><p class="subtitle" id="total-psis"></p></div>
+        <button class="btn btn-primary" onclick="abrirModalPsicologo()"><i class="ti ti-plus"></i> Agregar psicólogo</button>
+      </div>
+      <div id="lista-psicolocos"></div>
+    </section>
+
+    <!-- RESUMEN -->
+    <section class="tab-section" id="tab-resumen">
+      <div class="page-header"><h1>Resumen</h1></div>
+      <div class="stats-grid" id="stats-grid"></div>
+      <div class="card" style="margin-top:1.5rem">
+        <div class="card-header"><h2 class="card-title">Próximas citas</h2></div>
+        <div id="proximas-lista"></div>
+      </div>
+      <div style="margin-top:1rem;text-align:right">
+        <a href="/api/export" class="btn btn-outline"><i class="ti ti-download"></i> Exportar CSV / Excel</a>
+      </div>
+    </section>
+
+    <!-- WHATSAPP (solo admin) -->
+    <section class="tab-section" id="tab-whatsapp">
+      <div class="page-header"><h1>Conexiones WhatsApp</h1></div>
+      <p style="font-size:14px;color:var(--muted);margin-bottom:1.5rem">Cada psicólogo debe escanear su propio QR para que les lleguen los avisos desde su número.</p>
+      <div id="wa-cards"></div>
+      <button class="btn btn-outline" style="margin-top:1rem" onclick="renderWA()"><i class="ti ti-refresh"></i> Actualizar estado</button>
+    </section>
+
+    <!-- CONFIG (solo admin) -->
+    <section class="tab-section" id="tab-config">
+      <div class="page-header"><h1>Configuración</h1></div>
+      <div class="card">
+        <div class="card-header"><h2 class="card-title"><i class="ti ti-building"></i> Datos de la clínica</h2></div>
+        <div class="form-grid two">
+          <div class="field"><label>Nombre de la clínica</label><input type="text" id="cfg-clinica-nombre" placeholder="Clínica de Psicología ABC"></div>
+          <div class="field"><label>Teléfono general</label><input type="text" id="cfg-clinica-tel" placeholder="449..."></div>
+          <div class="field full"><label>Dirección</label><input type="text" id="cfg-clinica-dir" placeholder="Calle, número, colonia..."></div>
+        </div>
+        <div class="btn-row"><button class="btn btn-primary" onclick="guardarClinica()"><i class="ti ti-check"></i> Guardar</button></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2 class="card-title"><i class="ti ti-clock"></i> Avisos automáticos</h2></div>
+        <div class="form-grid two">
+          <div class="field"><label>Avisar al psicólogo (minutos antes)</label><input type="number" id="cfg-min-psi" min="5" max="1440"></div>
+          <div class="field"><label>Avisar al paciente (minutos antes)</label><input type="number" id="cfg-min-pac" min="5" max="1440"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2 class="card-title"><i class="ti ti-message-circle"></i> Mensajes de WhatsApp</h2></div>
+        <div class="form-grid">
+          <div class="field full"><label>Mensaje al psicólogo</label><p class="field-hint">Variables: <code>{paciente}</code> <code>{hora}</code> <code>{fecha}</code> <code>{minutos}</code></p><textarea id="cfg-msg-psi" rows="3"></textarea></div>
+          <div class="field full"><label>Mensaje al paciente</label><p class="field-hint">Variables: <code>{nombre}</code> <code>{psicologo}</code> <code>{fecha}</code> <code>{hora}</code></p><textarea id="cfg-msg-pac" rows="3"></textarea></div>
+          <div class="field full"><label>Mensaje cuando el paciente llega</label><p class="field-hint">Variables: <code>{paciente}</code> <code>{hora}</code> <code>{psicologo}</code></p><textarea id="cfg-msg-llegada" rows="3"></textarea></div>
+        </div>
+        <div class="btn-row"><button class="btn btn-primary" onclick="guardarConfigMsg()"><i class="ti ti-check"></i> Guardar mensajes</button></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2 class="card-title"><i class="ti ti-lock"></i> Contraseña del administrador</h2></div>
+        <div class="form-grid two">
+          <div class="field"><label>Nueva contraseña</label><input type="password" id="cfg-nueva-pass" placeholder="Mínimo 6 caracteres"></div>
+          <div class="field"><label>Confirmar contraseña</label><input type="password" id="cfg-conf-pass" placeholder="Repite la contraseña"></div>
+        </div>
+        <div class="btn-row"><button class="btn btn-primary" onclick="cambiarPassword()"><i class="ti ti-key"></i> Cambiar contraseña</button></div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- MODAL: NUEVA CITA -->
+<div class="overlay" id="modal-cita">
+  <div class="modal">
+    <div class="modal-header"><h2 id="m-cita-titulo">Nueva cita</h2><button class="btn-icon" onclick="cerrar('modal-cita')"><i class="ti ti-x"></i></button></div>
+    <div class="form-grid two">
+      <div class="field full admin-only-field"><label>Psicólogo</label><select id="cita-psicologo" onchange="filtrarPacientesPorPsi()"><option value="">— Selecciona —</option></select></div>
+      <div class="field full"><label>Paciente</label><select id="cita-paciente"><option value="">— Selecciona —</option></select></div>
+      <div class="field"><label>Fecha</label><input type="date" id="cita-fecha"></div>
+      <div class="field"><label>Hora</label><input type="time" id="cita-hora" value="10:00"></div>
+    </div>
+    <div class="field"><label>Notas</label><textarea id="cita-notas" rows="3" placeholder="Motivo, observaciones..."></textarea></div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="guardarCita()"><i class="ti ti-check"></i> Guardar</button>
+      <button class="btn btn-outline" onclick="cerrar('modal-cita')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: PACIENTE -->
+<div class="overlay" id="modal-paciente">
+  <div class="modal">
+    <div class="modal-header"><h2 id="m-pac-titulo">Nuevo paciente</h2><button class="btn-icon" onclick="cerrar('modal-paciente')"><i class="ti ti-x"></i></button></div>
+    <div class="form-grid two">
+      <div class="field"><label>Nombre completo</label><input type="text" id="pac-nombre"></div>
+      <div class="field"><label>Teléfono / WhatsApp</label><input type="text" id="pac-tel" placeholder="5214921234567"></div>
+      <div class="field"><label>Edad</label><input type="number" id="pac-edad" min="1"></div>
+      <div class="field"><label>Fecha de inicio</label><input type="date" id="pac-inicio"></div>
+      <div class="field full"><label>Motivo de consulta</label><textarea id="pac-motivo" rows="2"></textarea></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="guardarPaciente()"><i class="ti ti-check"></i> Guardar</button>
+      <button class="btn btn-outline" onclick="cerrar('modal-paciente')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: PSICÓLOGO -->
+<div class="overlay" id="modal-psicologo">
+  <div class="modal">
+    <div class="modal-header"><h2 id="m-psi-titulo">Nuevo psicólogo</h2><button class="btn-icon" onclick="cerrar('modal-psicologo')"><i class="ti ti-x"></i></button></div>
+    <div class="form-grid two">
+      <div class="field"><label>Nombre completo</label><input type="text" id="psi-nombre"></div>
+      <div class="field"><label>Especialidad</label><input type="text" id="psi-especialidad" placeholder="Ej. Terapia cognitivo-conductual"></div>
+      <div class="field"><label>Teléfono / WhatsApp</label><input type="text" id="psi-tel" placeholder="5214921234567"></div>
+      <div class="field"><label>Usuario (para login)</label><input type="text" id="psi-usuario" placeholder="Ej. dr.garcia"></div>
+      <div class="field full"><label>Contraseña inicial</label><input type="password" id="psi-password" placeholder="Mínimo 6 caracteres"></div>
+      <div class="field full">
+        <label>ApiKey CallMeBot <small>— para que le lleguen avisos automáticos</small></label>
+        <input type="text" id="psi-apikey" placeholder="Ej. 123456">
+        <!-- <p class="field-hint">Activar: agregar +34 644 60 49 16 a WhatsApp y mandar exactamente: <strong>I allow callmebot to send me messages</strong></p> -->
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="guardarPsicologo()"><i class="ti ti-check"></i> Guardar</button>
+      <button class="btn btn-outline" onclick="cerrar('modal-psicologo')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: WA MANUAL -->
+<div class="overlay" id="modal-wa">
+  <div class="modal modal-sm">
+    <div class="modal-header"><h2><i class="ti ti-brand-whatsapp" style="color:#25D366"></i> Enviar aviso</h2><button class="btn-icon" onclick="cerrar('modal-wa')"><i class="ti ti-x"></i></button></div>
+    <p style="font-size:13px;color:var(--muted)">Se abrirá WhatsApp con el mensaje listo. Solo da <strong>Enviar</strong>.</p>
+    <div class="wa-preview" id="wa-preview-msg"></div>
+    <div class="modal-actions">
+      <a id="wa-manual-link" class="btn btn-wa" href="#" target="_blank"><i class="ti ti-brand-whatsapp"></i> Abrir WhatsApp</a>
+      <button class="btn btn-outline" onclick="cerrar('modal-wa')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="js/app.js"></script>
+</body>
+</html>

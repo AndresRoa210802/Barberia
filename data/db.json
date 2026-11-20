@@ -1,0 +1,50 @@
+{
+  "clinica": {
+    "nombre": "Clínica de Psicología",
+    "direccion": "",
+    "telefono": ""
+  },
+  "psicolocos": [
+    {
+      "id": "1781314364492",
+      "nombre": "andres",
+      "usuario": "dr.andres",
+      "password": "Andres#1",
+      "telefono": "5214921416892",
+      "especialidad": "tertapia psicopedaogia",
+      "callmebot_apikey": "7371595",
+      "activo": true
+    }
+  ],
+  "pacientes": [
+    {
+      "id": "1781314399703",
+      "nombre": "marcos rodfiruez",
+      "telefono": "5214921015184",
+      "edad": "30",
+      "inicio": "2026-06-12",
+      "motivo": "adopkajosfoasd"
+    }
+  ],
+  "citas": [
+    {
+      "id": "1781314435186",
+      "estado": "pendiente",
+      "aviso_psicologo_enviado": false,
+      "aviso_paciente_enviado": false,
+      "paciente_llego": false,
+      "psicologoId": "1781314364492",
+      "pacienteId": "1781314399703",
+      "fecha": "2026-06-12",
+      "hora": "19:50",
+      "notas": "se sioente  mal"
+    }
+  ],
+  "config_mensajes": {
+    "msg_psicologo": "📅 Recordatorio: Tienes cita con *{paciente}* hoy a las *{hora}* ({minutos} min)",
+    "msg_paciente": "Hola {nombre} 👋 Te recuerdo tu cita con {psicologo} hoy {fecha} a las {hora}. ¡Te esperamos!",
+    "msg_llegada": "✅ Tu paciente *{paciente}* ya llegó para la cita de las {hora}.",
+    "minutos_aviso_psicologo": 5,
+    "minutos_aviso_paciente": 5
+  }
+}
