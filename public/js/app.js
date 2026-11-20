@@ -11,7 +11,7 @@ var historialPacienteId = null;
 
 // ── Sesión con rol ────────────────────────────
 var sesionUsuario = null; // { rol: 'admin'|'dentista', dentistaId, nombre }
-
+ 
 function guardarSesionRol(datos) {
   try { localStorage.setItem(SESION_KEY, JSON.stringify(datos)); } catch(e) {}
   sesionUsuario = datos;
