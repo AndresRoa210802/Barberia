@@ -1,217 +1,376 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Clínica de Psicología</title>
-  <!-- PWA -->
-  <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#185FA5">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Clínica Psi">
-  <link rel="apple-touch-icon" href="/icons/icon-192x192.png">
-  <meta name="mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css">
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0077b6"/>
+  <title>Clínica Dental</title>
+  <link rel="stylesheet" href="css/style.css"/>
 </head>
 <body>
 
-<!-- ── APP ────────────────────────────────────────────────────────────────── -->
-<div id="pantalla-app" class="layout">
+  <!-- ══ PANTALLA DE INICIO (Splash + Login) ══ -->
+  <div id="pantallaLogin">
 
-  <aside class="sidebar">
-    <div class="sidebar-top">
-      <div class="logo"><span class="logo-icon"><i class="ti ti-brain"></i></span><span class="logo-text">Clínica Psi</span></div>
-      <nav id="nav-menu">
-        <button class="nav-item active" data-tab="agenda"><i class="ti ti-calendar-event"></i><span>Agenda</span></button>
-        <button class="nav-item" data-tab="pacientes"><i class="ti ti-users"></i><span>Pacientes</span></button>
-        <button class="nav-item admin-only" data-tab="psicolocos"><i class="ti ti-stethoscope"></i><span>Psicólogos</span></button>
-        <button class="nav-item" data-tab="resumen"><i class="ti ti-chart-bar"></i><span>Resumen</span></button>
-        
-        <button class="nav-item admin-only" data-tab="config"><i class="ti ti-settings"></i><span>Config</span></button>
+    <!-- Splash con GIF -->
+    <div id="splash" class="splash">
+      <img src="img/logo.gif" alt="Logo" class="splash-gif" onerror="this.style.display='none';document.getElementById('splashEmoji').style.display='block'"/>
+      <span id="splashEmoji" style="display:none;font-size:80px">🦷</span>
+    </div>
+
+    <!-- Formulario login -->
+    <div id="formLogin" class="login-wrap oculto">
+      <div class="login-box">
+        <img src="img/logo.gif" alt="Logo" class="login-logo" onerror="this.style.display='none';document.getElementById('loginEmoji').style.display='block'"/>
+        <span id="loginEmoji" style="display:none;font-size:60px;text-align:center;display:block">🦷</span>
+        <h2 id="loginClinicaNombre" class="login-titulo">Clínica Dental</h2>
+        <div id="loginError" class="login-error oculto">Usuario o contraseña incorrectos</div>
+        <label class="login-label">Usuario</label>
+        <input type="text" id="loginUsuario" class="login-input" placeholder="Ingresa tu usuario" autocomplete="username"/>
+        <label class="login-label">Contraseña</label>
+        <input type="password" id="loginPassword" class="login-input" placeholder="Ingresa tu contraseña" autocomplete="current-password"/>
+        <button class="btn-primary login-btn" onclick="hacerLogin()">Entrar</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ══ APP PRINCIPAL (oculta hasta login) ══ -->
+  <div id="appPrincipal" class="oculto">
+
+  <!-- ══ HEADER ══ -->
+  <header>
+    <div class="header-inner">
+      <span class="logo">🦷 <span id="clinicaNombre">Clínica Dental</span></span>
+      <nav class="nav-desktop">
+        <button onclick="mostrarSeccion('agenda')" data-sec="agenda">Agenda</button>
+        <button onclick="mostrarSeccion('pacientes')" data-sec="pacientes">Pacientes</button>
+        <button onclick="mostrarSeccion('dentistas')" data-sec="dentistas">Dentistas</button>
+        <button onclick="mostrarSeccion('resumen')" data-sec="resumen">Resumen</button>
+        <button onclick="mostrarSeccion('usuarios')" data-sec="usuarios">👤 Usuarios</button>
+        <button onclick="mostrarSeccion('config')" data-sec="config">⚙️ Config</button>
+        <button class="btn-logout-nav" onclick="cerrarSesion()">🚪 Salir</button>
       </nav>
     </div>
-    <div class="sidebar-bottom">
-      <div class="user-info">
-        <div class="user-avatar" id="sb-avatar">?</div>
-        <div><p id="sb-nombre" style="font-size:13px;font-weight:500">—</p><p id="sb-rol" style="font-size:11px;color:var(--muted)">—</p></div>
-      </div>
-      <button class="btn-logout" onclick="logout()"><i class="ti ti-logout"></i> Salir</button>
-    </div>
-  </aside>
+  </header>
 
-  <main class="main">
+  <!-- ══ MAIN ══ -->
+  <main id="main">
 
     <!-- AGENDA -->
-    <section class="tab-section active" id="tab-agenda">
-      <div class="page-header">
-        <div><h1>Agenda</h1><p class="subtitle" id="fecha-hoy"></p></div>
-        <button class="btn btn-primary" onclick="abrirModalCita()"><i class="ti ti-plus"></i> Nueva cita</button>
+    <section id="sec-agenda" class="seccion">
+      <div class="sec-header">
+        <h2>📅 Agenda</h2>
+        <button class="btn-primary" onclick="abrirModalCita()">+ Nueva cita</button>
       </div>
-      <div class="filter-bar">
-        <button class="chip active" onclick="setFiltro('todas',this)">Todas</button>
-        <button class="chip" onclick="setFiltro('hoy',this)">Hoy</button>
-        <button class="chip" onclick="setFiltro('semana',this)">Esta semana</button>
-        <button class="chip" onclick="setFiltro('pendiente',this)">Pendientes</button>
+
+      <!-- CALENDARIO -->
+      <div class="calendario-wrap">
+        <div class="cal-nav">
+          <button class="cal-nav-btn" onclick="cambiarMes(-1)">‹</button>
+          <span id="calTitulo" class="cal-titulo"></span>
+          <button class="cal-nav-btn" onclick="cambiarMes(1)">›</button>
+        </div>
+        <div class="cal-leyenda">
+          <span class="ley-item"><span class="ley-dot ley-lleno"></span>Lleno</span>
+          <span class="ley-item"><span class="ley-dot ley-ocupado"></span>Con citas</span>
+          <span class="ley-item"><span class="ley-dot ley-libre"></span>Libre</span>
+        </div>
+        <div class="cal-grid" id="calGrid"></div>
       </div>
-      <div id="lista-citas"></div>
+
+      <div class="filtros">
+        <input type="date" id="filtroFecha" onchange="renderCitas()"/>
+        <select id="filtroDentista" onchange="renderCitas()">
+          <option value="">Todos los dentistas</option>
+        </select>
+        <button class="btn-secondary btn-sm" onclick="limpiarFiltroFecha()">Ver todas</button>
+      </div>
+      <div id="listaCitas" class="lista-cards"></div>
     </section>
 
     <!-- PACIENTES -->
-    <section class="tab-section" id="tab-pacientes">
-      <div class="page-header">
-        <div><h1>Pacientes</h1><p class="subtitle" id="total-pacientes"></p></div>
-        <button class="btn btn-primary" onclick="abrirModalPaciente()"><i class="ti ti-user-plus"></i> Nuevo paciente</button>
+    <section id="sec-pacientes" class="seccion oculto">
+      <div class="sec-header">
+        <h2>👥 Pacientes</h2>
+        <button class="btn-primary" onclick="abrirModalPaciente()">+ Nuevo paciente</button>
       </div>
-      <div class="search-bar"><i class="ti ti-search"></i><input type="text" id="buscador-pac" placeholder="Buscar por nombre o teléfono..." oninput="renderPacientes(this.value)"></div>
-      <div id="lista-pacientes"></div>
+      <input type="text" id="buscarPaciente" placeholder="Buscar paciente…" oninput="renderPacientes()" class="buscador"/>
+      <div id="listaPacientes" class="lista-cards"></div>
     </section>
 
-    <!-- PSICÓLOGOS (solo admin) -->
-    <section class="tab-section" id="tab-psicolocos">
-      <div class="page-header">
-        <div><h1>Psicólogos</h1><p class="subtitle" id="total-psis"></p></div>
-        <button class="btn btn-primary" onclick="abrirModalPsicologo()"><i class="ti ti-plus"></i> Agregar psicólogo</button>
+    <!-- DENTISTAS -->
+    <section id="sec-dentistas" class="seccion oculto">
+      <div class="sec-header">
+        <h2>🩺 Dentistas</h2>
+        <button class="btn-primary" onclick="abrirModalDentista()">+ Nuevo dentista</button>
       </div>
-      <div id="lista-psicolocos"></div>
+      <div id="listaDentistas" class="lista-cards"></div>
     </section>
 
     <!-- RESUMEN -->
-    <section class="tab-section" id="tab-resumen">
-      <div class="page-header"><h1>Resumen</h1></div>
-      <div class="stats-grid" id="stats-grid"></div>
-      <div class="card" style="margin-top:1.5rem">
-        <div class="card-header"><h2 class="card-title">Próximas citas</h2></div>
-        <div id="proximas-lista"></div>
-      </div>
-      <div style="margin-top:1rem;text-align:right">
-        <a href="/api/export" class="btn btn-outline"><i class="ti ti-download"></i> Exportar CSV / Excel</a>
-      </div>
+    <section id="sec-resumen" class="seccion oculto">
+      <h2>📊 Resumen</h2>
+      <div id="contenidoResumen"></div>
     </section>
 
-    <!-- WHATSAPP (solo admin) -->
-    <section class="tab-section" id="tab-whatsapp">
-      <div class="page-header"><h1>Conexiones WhatsApp</h1></div>
-      <p style="font-size:14px;color:var(--muted);margin-bottom:1.5rem">Cada psicólogo debe escanear su propio QR para que les lleguen los avisos desde su número.</p>
-      <div id="wa-cards"></div>
-      <button class="btn btn-outline" style="margin-top:1rem" onclick="renderWA()"><i class="ti ti-refresh"></i> Actualizar estado</button>
+    <!-- USUARIOS -->
+    <section id="sec-usuarios" class="seccion oculto">
+      <div class="sec-header">
+        <h2>👤 Usuarios</h2>
+        <button class="btn-primary" onclick="abrirModalUsuario()">+ Nuevo usuario</button>
+      </div>
+      <div id="listaUsuarios" class="lista-cards"></div>
     </section>
 
-    <!-- CONFIG (solo admin) -->
-    <section class="tab-section" id="tab-config">
-      <div class="page-header"><h1>Configuración</h1></div>
-      <div class="card">
-        <div class="card-header"><h2 class="card-title"><i class="ti ti-building"></i> Datos de la clínica</h2></div>
-        <div class="form-grid two">
-          <div class="field"><label>Nombre de la clínica</label><input type="text" id="cfg-clinica-nombre" placeholder="Clínica de Psicología ABC"></div>
-          <div class="field"><label>Teléfono general</label><input type="text" id="cfg-clinica-tel" placeholder="449..."></div>
-          <div class="field full"><label>Dirección</label><input type="text" id="cfg-clinica-dir" placeholder="Calle, número, colonia..."></div>
-        </div>
-        <div class="btn-row"><button class="btn btn-primary" onclick="guardarClinica()"><i class="ti ti-check"></i> Guardar</button></div>
+    <!-- CONFIG -->
+    <section id="sec-config" class="seccion oculto">
+      <h2>⚙️ Configuración</h2>
+      <div class="form-card">
+        <label>Nombre de la clínica</label>
+        <input type="text" id="cfgNombre" placeholder="Clínica Dental"/>
+        <label>Minutos de aviso antes de cita (dentista)</label>
+        <input type="number" id="cfgMinutos" min="5" max="120" value="30"/>
+        <label>ApiKey CallMeBot para pacientes (global)</label>
+        <input type="text" id="cfgPacienteApikey" placeholder="ApiKey para notificar pacientes"/>
+        <button class="btn-primary" onclick="guardarConfig()">Guardar configuración</button>
+        <p class="ayuda">
+          Para activar CallMeBot: manda un WhatsApp a <strong>+34 644 52 87 97</strong> con el texto <code>I allow callmebot to send me messages</code> y recibirás tu ApiKey.
+        </p>
       </div>
-      <div class="card">
-        <div class="card-header"><h2 class="card-title"><i class="ti ti-clock"></i> Avisos automáticos</h2></div>
-        <div class="form-grid two">
-          <div class="field"><label>Avisar al psicólogo (minutos antes)</label><input type="number" id="cfg-min-psi" min="5" max="1440"></div>
-          <div class="field"><label>Avisar al paciente (minutos antes)</label><input type="number" id="cfg-min-pac" min="5" max="1440"></div>
-        </div>
+
+      <div class="form-card" style="margin-top:16px">
+        <h3 style="margin:0 0 12px;font-size:1rem">🔐 Acceso al sistema</h3>
+        <label>Usuario</label>
+        <input type="text" id="cfgUsuario" placeholder="admin" autocomplete="off"/>
+        <label>Contraseña nueva</label>
+        <input type="password" id="cfgPassword" placeholder="Dejar vacío para no cambiar" autocomplete="new-password"/>
+        <label>Confirmar contraseña</label>
+        <input type="password" id="cfgPasswordConfirm" placeholder="Repite la contraseña" autocomplete="new-password"/>
+        <button class="btn-primary" onclick="guardarCredenciales()">Cambiar credenciales</button>
       </div>
-      <div class="card">
-        <div class="card-header"><h2 class="card-title"><i class="ti ti-message-circle"></i> Mensajes de WhatsApp</h2></div>
-        <div class="form-grid">
-          <div class="field full"><label>Mensaje al psicólogo</label><p class="field-hint">Variables: <code>{paciente}</code> <code>{hora}</code> <code>{fecha}</code> <code>{minutos}</code></p><textarea id="cfg-msg-psi" rows="3"></textarea></div>
-          <div class="field full"><label>Mensaje al paciente</label><p class="field-hint">Variables: <code>{nombre}</code> <code>{psicologo}</code> <code>{fecha}</code> <code>{hora}</code></p><textarea id="cfg-msg-pac" rows="3"></textarea></div>
-          <div class="field full"><label>Mensaje cuando el paciente llega</label><p class="field-hint">Variables: <code>{paciente}</code> <code>{hora}</code> <code>{psicologo}</code></p><textarea id="cfg-msg-llegada" rows="3"></textarea></div>
-        </div>
-        <div class="btn-row"><button class="btn btn-primary" onclick="guardarConfigMsg()"><i class="ti ti-check"></i> Guardar mensajes</button></div>
-      </div>
-      <div class="card">
-        <div class="card-header"><h2 class="card-title"><i class="ti ti-lock"></i> Contraseña del administrador</h2></div>
-        <div class="form-grid two">
-          <div class="field"><label>Nueva contraseña</label><input type="password" id="cfg-nueva-pass" placeholder="Mínimo 6 caracteres"></div>
-          <div class="field"><label>Confirmar contraseña</label><input type="password" id="cfg-conf-pass" placeholder="Repite la contraseña"></div>
-        </div>
-        <div class="btn-row"><button class="btn btn-primary" onclick="cambiarPassword()"><i class="ti ti-key"></i> Cambiar contraseña</button></div>
-      </div>
+
     </section>
 
   </main>
-</div>
 
-<!-- MODAL: NUEVA CITA -->
-<div class="overlay" id="modal-cita">
-  <div class="modal">
-    <div class="modal-header"><h2 id="m-cita-titulo">Nueva cita</h2><button class="btn-icon" onclick="cerrar('modal-cita')"><i class="ti ti-x"></i></button></div>
-    <div class="form-grid two">
-      <div class="field full admin-only-field"><label>Psicólogo</label><select id="cita-psicologo" onchange="filtrarPacientesPorPsi()"><option value="">— Selecciona —</option></select></div>
-      <div class="field full"><label>Paciente</label><select id="cita-paciente"><option value="">— Selecciona —</option></select></div>
-      <div class="field"><label>Fecha</label><input type="date" id="cita-fecha"></div>
-      <div class="field"><label>Hora</label><input type="time" id="cita-hora" value="10:00"></div>
-    </div>
-    <div class="field"><label>Notas</label><textarea id="cita-notas" rows="3" placeholder="Motivo, observaciones..."></textarea></div>
-    <div class="modal-actions">
-      <button class="btn btn-primary" onclick="guardarCita()"><i class="ti ti-check"></i> Guardar</button>
-      <button class="btn btn-outline" onclick="cerrar('modal-cita')">Cancelar</button>
-    </div>
-  </div>
-</div>
+  <!-- ══ NAV MÓVIL ══ -->
+  <nav class="nav-mobile">
+    <button onclick="mostrarSeccion('agenda')" data-sec="agenda">📅<span>Agenda</span></button>
+    <button onclick="mostrarSeccion('pacientes')" data-sec="pacientes">👥<span>Pacientes</span></button>
+    <button onclick="mostrarSeccion('dentistas')" data-sec="dentistas">🩺<span>Dentistas</span></button>
+    <button onclick="mostrarSeccion('config')" data-sec="config">⚙️<span>Config</span></button>
+    <button class="nav-mobile-logout" onclick="cerrarSesion()">🚪<span>Salir</span></button>
+  </nav>
 
-<!-- MODAL: PACIENTE -->
-<div class="overlay" id="modal-paciente">
-  <div class="modal">
-    <div class="modal-header"><h2 id="m-pac-titulo">Nuevo paciente</h2><button class="btn-icon" onclick="cerrar('modal-paciente')"><i class="ti ti-x"></i></button></div>
-    <div class="form-grid two">
-      <div class="field"><label>Nombre completo</label><input type="text" id="pac-nombre"></div>
-      <div class="field"><label>Teléfono / WhatsApp</label><input type="text" id="pac-tel" placeholder="5214921234567"></div>
-      <div class="field"><label>Edad</label><input type="number" id="pac-edad" min="1"></div>
-      <div class="field"><label>Fecha de inicio</label><input type="date" id="pac-inicio"></div>
-      <div class="field full"><label>Motivo de consulta</label><textarea id="pac-motivo" rows="2"></textarea></div>
-    </div>
-    <div class="modal-actions">
-      <button class="btn btn-primary" onclick="guardarPaciente()"><i class="ti ti-check"></i> Guardar</button>
-      <button class="btn btn-outline" onclick="cerrar('modal-paciente')">Cancelar</button>
-    </div>
-  </div>
-</div>
+  <!-- ════════════════════════ MODALES ════════════════════════ -->
 
-<!-- MODAL: PSICÓLOGO -->
-<div class="overlay" id="modal-psicologo">
-  <div class="modal">
-    <div class="modal-header"><h2 id="m-psi-titulo">Nuevo psicólogo</h2><button class="btn-icon" onclick="cerrar('modal-psicologo')"><i class="ti ti-x"></i></button></div>
-    <div class="form-grid two">
-      <div class="field"><label>Nombre completo</label><input type="text" id="psi-nombre"></div>
-      <div class="field"><label>Especialidad</label><input type="text" id="psi-especialidad" placeholder="Ej. Terapia cognitivo-conductual"></div>
-      <div class="field"><label>Teléfono / WhatsApp</label><input type="text" id="psi-tel" placeholder="5214921234567"></div>
-      <div class="field"><label>Usuario (para login)</label><input type="text" id="psi-usuario" placeholder="Ej. dr.garcia"></div>
-      <div class="field full"><label>Contraseña inicial</label><input type="password" id="psi-password" placeholder="Mínimo 6 caracteres"></div>
-      <div class="field full">
-        <label>ApiKey CallMeBot <small>— para que le lleguen avisos automáticos</small></label>
-        <input type="text" id="psi-apikey" placeholder="Ej. 123456">
-        <!-- <p class="field-hint">Activar: agregar +34 644 60 49 16 a WhatsApp y mandar exactamente: <strong>I allow callmebot to send me messages</strong></p> -->
+  <!-- Modal Usuario -->
+  <div id="modalUsuario" class="modal oculto">
+    <div class="modal-box">
+      <h3 id="modalUsuarioTitulo">Nuevo usuario</h3>
+      <input type="hidden" id="usuarioId"/>
+      <label>Nombre completo *</label>
+      <input type="text" id="usuarioNombre" placeholder="Dr. García"/>
+      <label>Usuario (para login) *</label>
+      <input type="text" id="usuarioLogin" placeholder="dr.garcia" autocomplete="off"/>
+      <label>Contraseña *</label>
+      <input type="password" id="usuarioPassword" placeholder="Mínimo 4 caracteres" autocomplete="new-password"/>
+      <label>Rol *</label>
+      <select id="usuarioRol" onchange="toggleDentistaVinculado()">
+        <option value="admin">Administrador</option>
+        <option value="dentista">Dentista</option>
+      </select>
+      <div id="wrapDentistaVinculado" class="oculto">
+        <label>Vincular a dentista (opcional)</label>
+        <select id="usuarioDentistaId">
+          <option value="">— Sin vincular —</option>
+        </select>
+        <p style="font-size:.78rem;color:var(--gris);margin:4px 0 0">Si lo vinculas, solo verá las citas de ese dentista.</p>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
+        <input type="checkbox" id="usuarioActivo" checked/>
+        <span>Usuario activo</span>
+      </label>
+      <div class="modal-btns">
+        <button class="btn-secondary" onclick="cerrarModal('modalUsuario')">Cancelar</button>
+        <button class="btn-primary" onclick="guardarUsuario()">Guardar</button>
       </div>
     </div>
-    <div class="modal-actions">
-      <button class="btn btn-primary" onclick="guardarPsicologo()"><i class="ti ti-check"></i> Guardar</button>
-      <button class="btn btn-outline" onclick="cerrar('modal-psicologo')">Cancelar</button>
+  </div>
+
+  <!-- Modal Cita -->
+  <div id="modalCita" class="modal oculto">
+    <div class="modal-box">
+      <h3 id="modalCitaTitulo">Nueva cita</h3>
+      <input type="hidden" id="citaId"/>
+      <label>Paciente *</label>
+      <select id="citaPaciente"></select>
+      <label>Dentista *</label>
+      <select id="citaDentista"></select>
+      <label>Fecha y hora *</label>
+      <input type="datetime-local" id="citaFecha"/>
+      <label>Motivo</label>
+      <input type="text" id="citaMotivo" placeholder="Limpieza, extracción, revisión…"/>
+      <label>Notas</label>
+      <textarea id="citaNotas" rows="2"></textarea>
+      <div class="modal-btns">
+        <button class="btn-secondary" onclick="cerrarModal('modalCita')">Cancelar</button>
+        <button class="btn-primary" onclick="guardarCita()">Guardar</button>
+      </div>
     </div>
   </div>
-</div>
 
-<!-- MODAL: WA MANUAL -->
-<div class="overlay" id="modal-wa">
-  <div class="modal modal-sm">
-    <div class="modal-header"><h2><i class="ti ti-brand-whatsapp" style="color:#25D366"></i> Enviar aviso</h2><button class="btn-icon" onclick="cerrar('modal-wa')"><i class="ti ti-x"></i></button></div>
-    <p style="font-size:13px;color:var(--muted)">Se abrirá WhatsApp con el mensaje listo. Solo da <strong>Enviar</strong>.</p>
-    <div class="wa-preview" id="wa-preview-msg"></div>
-    <div class="modal-actions">
-      <a id="wa-manual-link" class="btn btn-wa" href="#" target="_blank"><i class="ti ti-brand-whatsapp"></i> Abrir WhatsApp</a>
-      <button class="btn btn-outline" onclick="cerrar('modal-wa')">Cancelar</button>
+  <!-- Modal Paciente -->
+  <div id="modalPaciente" class="modal oculto">
+    <div class="modal-box">
+      <h3 id="modalPacienteTitulo">Nuevo paciente</h3>
+      <input type="hidden" id="pacienteId"/>
+      <label>Nombre completo *</label>
+      <input type="text" id="pacienteNombre"/>
+      <label>Teléfono (con lada, ej: 524921234567)</label>
+      <input type="tel" id="pacienteTelefono"/>
+      <label>Correo electrónico</label>
+      <input type="email" id="pacienteEmail"/>
+      <label>Fecha de nacimiento</label>
+      <input type="date" id="pacienteFechaNac"/>
+      <label>Dirección</label>
+      <input type="text" id="pacienteDireccion"/>
+      <label>Notas generales</label>
+      <textarea id="pacienteNotas" rows="2"></textarea>
+      <div class="modal-btns">
+        <button class="btn-secondary" onclick="cerrarModal('modalPaciente')">Cancelar</button>
+        <button class="btn-primary" onclick="guardarPaciente()">Guardar</button>
+      </div>
     </div>
   </div>
-</div>
 
-<div class="toast" id="toast"></div>
-<script src="js/app.js"></script>
+  <!-- Modal Dentista -->
+  <div id="modalDentista" class="modal oculto">
+    <div class="modal-box">
+      <h3 id="modalDentistaTitulo">Nuevo dentista</h3>
+      <input type="hidden" id="dentistaId"/>
+      <label>Nombre *</label>
+      <input type="text" id="dentistaNombre"/>
+      <label>Teléfono WhatsApp (con lada, ej: 524921234567)</label>
+      <input type="tel" id="dentistaTelefono"/>
+      <label>ApiKey CallMeBot</label>
+      <input type="text" id="dentistaApikey" placeholder="Ej: 1234567"/>
+      <label>Especialidad</label>
+      <input type="text" id="dentistaEspecialidad" placeholder="Ortodoncia, Endodoncia…"/>
+      <hr style="margin:12px 0;border-color:#eee"/>
+      <p style="font-size:.8rem;color:var(--gris);margin:0 0 8px">🔐 Acceso del dentista a la app</p>
+      <label>Usuario (para login)</label>
+      <input type="text" id="dentistaLoginUsuario" placeholder="Ej: dr.garcia" autocomplete="off"/>
+      <label>Contraseña</label>
+      <input type="password" id="dentistaLoginPassword" placeholder="Mínimo 4 caracteres" autocomplete="new-password"/>
+      <div class="modal-btns">
+        <button class="btn-secondary" onclick="cerrarModal('modalDentista')">Cancelar</button>
+        <button class="btn-primary" onclick="guardarDentista()">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal WhatsApp manual -->
+  <div id="modalWA" class="modal oculto">
+    <div class="modal-box">
+      <h3>📱 Enviar recordatorio</h3>
+      <p id="waMsg"></p>
+      <div class="modal-btns">
+        <button class="btn-secondary" onclick="cerrarModal('modalWA')">Cancelar</button>
+        <a id="waLink" href="#" target="_blank" class="btn-wa" onclick="cerrarModal('modalWA')">Abrir WhatsApp</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Historial Clínico -->
+  <div id="modalHistorial" class="modal oculto">
+    <div class="modal-box modal-large">
+      <div class="historial-header">
+        <h3>📋 Historial clínico — <span id="histNombre"></span></h3>
+        <button class="btn-icon" onclick="cerrarModal('modalHistorial')">✕</button>
+      </div>
+
+      <!-- Tabs -->
+      <div class="tabs">
+        <button class="tab activo" onclick="cambiarTab('datos')">Datos</button>
+        <button class="tab" onclick="cambiarTab('tratamientos')">Tratamientos</button>
+        <button class="tab" onclick="cambiarTab('radiografias')">Radiografías</button>
+      </div>
+
+      <!-- Tab Datos -->
+      <div id="tabDatos" class="tab-panel">
+        <div class="datos-grid">
+          <div><span class="lbl">Teléfono</span><span id="histTel"></span></div>
+          <div><span class="lbl">Email</span><span id="histEmail"></span></div>
+          <div><span class="lbl">Fecha nac.</span><span id="histFechaNac"></span></div>
+          <div><span class="lbl">Dirección</span><span id="histDir"></span></div>
+        </div>
+        <div class="notas-box">
+          <span class="lbl">Notas generales</span>
+          <p id="histNotas"></p>
+        </div>
+        <div class="balance-box">
+          <h4>💰 Balance global</h4>
+          <div class="balance-row">
+            <span>Total tratamientos:</span><strong id="balTotal"></strong>
+          </div>
+          <div class="balance-row">
+            <span>Total pagado:</span><strong id="balPagado" class="verde"></strong>
+          </div>
+          <div class="balance-row">
+            <span>Saldo pendiente:</span><strong id="balSaldo" class="rojo"></strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Tratamientos -->
+      <div id="tabTratamientos" class="tab-panel oculto">
+        <button class="btn-primary mb-8" onclick="abrirFormTratamiento()">+ Agregar tratamiento</button>
+
+        <!-- Formulario tratamiento -->
+        <div id="formTratamiento" class="form-inline oculto">
+          <input type="hidden" id="tratId"/>
+          <input type="text" id="tratNombre" placeholder="Nombre del tratamiento *"/>
+          <input type="text" id="tratDesc" placeholder="Descripción"/>
+          <input type="date" id="tratFecha"/>
+          <div class="dos-col">
+            <input type="number" id="tratCosto" placeholder="Costo $" min="0" step="0.01"/>
+            <input type="number" id="tratPagado" placeholder="Pagado $" min="0" step="0.01"/>
+          </div>
+          <select id="tratEstado">
+            <option value="pendiente">Pendiente</option>
+            <option value="en_proceso">En proceso</option>
+            <option value="terminado">Terminado</option>
+          </select>
+          <textarea id="tratNotas" rows="2" placeholder="Notas del tratamiento"></textarea>
+          <div class="form-btns">
+            <button class="btn-secondary btn-sm" onclick="cancelarFormTratamiento()">Cancelar</button>
+            <button class="btn-primary btn-sm" onclick="guardarTratamiento()">Guardar</button>
+          </div>
+        </div>
+
+        <div id="listaTratamientos"></div>
+      </div>
+
+      <!-- Tab Radiografías -->
+      <div id="tabRadiografias" class="tab-panel oculto">
+        <div class="upload-area">
+          <label class="btn-secondary">
+            📎 Subir imagen/PDF
+            <input type="file" id="archivoRx" accept="image/*,.pdf" style="display:none" onchange="subirRadiografia()"/>
+          </label>
+          <input type="text" id="rxNombre" placeholder="Nombre (opcional)"/>
+          <input type="text" id="rxNotas" placeholder="Notas (opcional)"/>
+        </div>
+        <div id="listaRadiografias" class="rx-grid"></div>
+      </div>
+
+    </div>
+  </div>
+
+  </div><!-- /appPrincipal -->
+
+  <script src="js/app.js"></script>
 </body>
 </html>
