@@ -1,7 +1,7 @@
 {
-  "name": "clinica-psicologia",
-  "version": "3.0.0",
-  "description": "Sistema de clínica de psicología con MongoDB Atlas y WhatsApp",
+  "name": "dentizac",
+  "version": "1.0.0",
+  "description": "Sistema de gestión para Clínica Dental",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
