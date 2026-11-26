@@ -1,5 +1,5 @@
-// ── Configuración ────────────────────────────
-const BASE_URL = 'https://clinicapsicologia-340v.onrender.com';
+
+const BASE_URL = 'https://dentizac.onrender.com';
 
 // ── Estado global ────────────────────────────
 var dentistas = [];
