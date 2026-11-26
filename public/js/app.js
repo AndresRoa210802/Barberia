@@ -186,7 +186,7 @@ document.addEventListener('DOMContentLoaded', async function() {
     setTimeout(function() {
       document.getElementById('splash').classList.add('oculto');
       document.getElementById('formLogin').classList.remove('oculto');
-    }, 2000);
+    }, 4000);
   }
 });
 
