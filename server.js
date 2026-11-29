@@ -28,7 +28,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ── Rate limiting en /api/login ──────────────────────────────
 const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+  windowMs: 5 * 60 * 1000,
   max: 10,
   message: { error: 'Demasiados intentos. Espera 15 minutos.' }
 });
@@ -48,7 +48,11 @@ function authMiddleware(req, res, next) {
 
 // ── MongoDB ──────────────────────────────────────────────────
 let db;
-MongoClient.connect(MONGO_URI, { useUnifiedTopology: true })
+MongoClient.connect(MONGO_URI, {
+  tls: true,
+  tlsAllowInvalidCertificates: false,
+  serverSelectionTimeoutMS: 10000
+})
   .then(client => {
     db = client.db(DB_NAME);
     console.log('MongoDB conectado — DB:', DB_NAME);
