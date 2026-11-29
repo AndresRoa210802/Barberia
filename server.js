@@ -63,7 +63,7 @@ function ahoraEnMexico() {
 
 function enviarWhatsapp(telefono, mensaje) {
   if (!telefono) return;
-  const cfg = db.collection('connfig').findOne({ _id: 'principal' });
+  const cfg = db.collection('config').findOne({ _id: 'principal' });
   Promise.resolve(cfg).then(c => {
     if (!c || !c.callmebot_apikey_negocio) return;
     const params = new URLSearchParams({
