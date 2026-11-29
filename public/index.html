@@ -1,376 +1,764 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
-  <meta name="theme-color" content="#0077b6"/>
-  <title>DentiZac</title>
-  <link rel="stylesheet" href="css/style.css"/>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f0f0f">
+<title>VillanosBarber</title>
+<style>
+/* ── Reset & tokens ──────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:       #0f0f0f;
+  --bg2:      #1a1a1a;
+  --bg3:      #242424;
+  --borde:    #2e2e2e;
+  --acento:   #d4a853;    /* dorado barbería */
+  --acento2:  #b8902f;
+  --texto:    #f0f0f0;
+  --texto2:   #9a9a9a;
+  --verde:    #22c55e;
+  --rojo:     #ef4444;
+  --azul:     #3b82f6;
+  --radio:    8px;
+  --shadow:   0 4px 24px rgba(0,0,0,.5);
+}
+body {
+  background: var(--bg); color: var(--texto);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 15px; min-height: 100vh;
+}
+.oculto { display: none !important; }
+button { cursor: pointer; border: none; outline: none; font-family: inherit; }
+input, select, textarea {
+  font-family: inherit; font-size: 14px;
+  background: var(--bg3); color: var(--texto);
+  border: 1px solid var(--borde); border-radius: var(--radio);
+  padding: 8px 12px; width: 100%;
+  transition: border-color .2s;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none; border-color: var(--acento);
+}
+select option { background: var(--bg2); }
+label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: block; }
+
+/* ── Login ───────────────────────────────────────────── */
+#pantalla-login {
+  min-height: 100vh; display: flex; align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at top, #1a1208 0%, #0f0f0f 70%);
+}
+.login-box {
+  background: var(--bg2); border: 1px solid var(--borde);
+  border-radius: 16px; padding: 48px 40px; width: 100%; max-width: 380px;
+  box-shadow: var(--shadow);
+}
+.login-logo {
+  text-align: center; margin-bottom: 32px;
+}
+.login-logo .icono { font-size: 52px; display: block; margin-bottom: 8px; }
+.login-logo h1 {
+  font-size: 24px; font-weight: 700;
+  background: linear-gradient(135deg, var(--acento), #f0d080);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.login-logo p { color: var(--texto2); font-size: 13px; }
+.form-grupo { margin-bottom: 16px; }
+.btn-primario {
+  width: 100%; padding: 12px; border-radius: var(--radio);
+  background: var(--acento); color: #0f0f0f;
+  font-weight: 700; font-size: 16px;
+  transition: background .2s, transform .1s;
+}
+.btn-primario:hover  { background: var(--acento2); }
+.btn-primario:active { transform: scale(.98); }
+.btn-primario:disabled { opacity: .5; cursor: default; }
+#login-error { color: var(--rojo); font-size: 13px; margin-top: 8px; min-height: 20px; }
+
+/* ── Nav ─────────────────────────────────────────────── */
+#nav-principal {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: var(--bg2); border-bottom: 1px solid var(--borde);
+  display: flex; align-items: center; padding: 0 16px; height: 56px;
+  gap: 4px;
+}
+.nav-brand {
+  font-weight: 700; font-size: 16px; color: var(--acento);
+  margin-right: 12px; white-space: nowrap;
+  display: flex; align-items: center; gap: 6px;
+}
+.nav-tabs { display: flex; gap: 2px; flex: 1; overflow-x: auto; }
+.nav-btn {
+  padding: 8px 14px; border-radius: 6px;
+  background: transparent; color: var(--texto2);
+  font-size: 13px; font-weight: 500; white-space: nowrap;
+  transition: background .15s, color .15s;
+}
+.nav-btn:hover  { background: var(--bg3); color: var(--texto); }
+.nav-btn.activo { background: var(--acento); color: #0f0f0f; font-weight: 700; }
+.nav-usuario {
+  margin-left: auto; display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--texto2);
+}
+.btn-cerrar-sesion {
+  background: var(--bg3); color: var(--texto2);
+  padding: 6px 12px; border-radius: 6px; font-size: 12px;
+  transition: background .15s;
+}
+.btn-cerrar-sesion:hover { background: var(--rojo); color: #fff; }
+
+/* ── Layout pantallas ────────────────────────────────── */
+.pantalla { padding: 72px 16px 24px; min-height: 100vh; }
+.pantalla-header {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 20px; flex-wrap: wrap;
+}
+.pantalla-titulo { font-size: 20px; font-weight: 700; }
+.btn-accion {
+  padding: 8px 16px; border-radius: var(--radio);
+  background: var(--acento); color: #0f0f0f;
+  font-weight: 600; font-size: 13px;
+  transition: background .15s;
+}
+.btn-accion:hover { background: var(--acento2); }
+.btn-secundario {
+  padding: 8px 14px; border-radius: var(--radio);
+  background: var(--bg3); color: var(--texto);
+  font-size: 13px; border: 1px solid var(--borde);
+}
+.btn-secundario:hover { border-color: var(--acento); color: var(--acento); }
+
+/* ── Stats ───────────────────────────────────────────── */
+.stats-row {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px; margin-bottom: 24px;
+}
+.stat-card {
+  background: var(--bg2); border: 1px solid var(--borde);
+  border-radius: var(--radio); padding: 16px; text-align: center;
+}
+.stat-num { font-size: 32px; font-weight: 800; color: var(--acento); }
+.stat-label { font-size: 12px; color: var(--texto2); margin-top: 2px; }
+
+/* ── Agenda ──────────────────────────────────────────── */
+.agenda-toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.btn-nav-fecha {
+  background: var(--bg3); color: var(--texto);
+  border: 1px solid var(--borde); border-radius: 6px;
+  padding: 6px 12px; font-size: 18px;
+}
+.btn-nav-fecha:hover { border-color: var(--acento); color: var(--acento); }
+#inp-fecha-agenda { width: 160px; }
+#sel-barbero-agenda { width: 180px; }
+.columnas-agenda {
+  display: flex; gap: 16px; overflow-x: auto; padding-bottom: 16px;
+}
+.col-barbero {
+  flex: 0 0 260px; background: var(--bg2);
+  border: 1px solid var(--borde); border-radius: var(--radio);
+  padding: 0 0 16px; overflow: hidden;
+}
+.col-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 14px; font-weight: 600; font-size: 14px;
+  background: var(--bg3); border-bottom: 1px solid var(--borde);
+}
+.dot-color {
+  width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+}
+.btn-mini {
+  margin-left: auto; padding: 4px 10px; border-radius: 6px;
+  background: var(--acento); color: #0f0f0f;
+  font-size: 11px; font-weight: 700;
+}
+.btn-mini:hover { background: var(--acento2); }
+.sin-citas { padding: 24px 14px; color: var(--texto2); font-size: 13px; text-align: center; }
+.tarjeta-cita {
+  margin: 10px 10px 0; padding: 12px;
+  border-radius: 8px; border-left: 3px solid var(--acento);
+  background: var(--bg3);
+}
+.estado-atendido  { opacity: .5; border-left-color: var(--verde); }
+.estado-cancelado { opacity: .4; border-left-color: var(--rojo); }
+.cita-hora { font-size: 20px; font-weight: 800; color: var(--acento); }
+.cita-cliente { font-weight: 600; margin: 2px 0; }
+.cita-servicio { font-size: 12px; color: var(--texto2); }
+.cita-acciones { display: flex; gap: 6px; margin-top: 8px; }
+.cita-acciones button {
+  flex: 1; padding: 5px; border-radius: 6px;
+  background: var(--bg2); font-size: 14px;
+  border: 1px solid var(--borde);
+}
+.cita-acciones button:hover { border-color: var(--acento); }
+
+/* ── Walk-in ─────────────────────────────────────────── */
+.walkin-form {
+  background: var(--bg2); border: 1px solid var(--borde);
+  border-radius: var(--radio); padding: 24px; max-width: 480px;
+}
+.walkin-form h2 {
+  font-size: 18px; font-weight: 700; margin-bottom: 20px;
+  display: flex; align-items: center; gap: 8px;
+}
+.walkin-ok {
+  background: #052e16; border: 1px solid var(--verde);
+  color: var(--verde); border-radius: var(--radio);
+  padding: 16px; margin-top: 16px; font-weight: 600;
+  line-height: 1.6;
+}
+.walkin-ok.premio {
+  background: #2d1b00; border-color: var(--acento); color: var(--acento);
+}
+.walkin-ok button {
+  margin-top: 10px; background: var(--verde); color: #fff;
+  padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
+}
+.walkin-ok.premio button { background: var(--acento); color: #0f0f0f; }
+
+/* ── Clientes ────────────────────────────────────────── */
+.barra-busqueda { position: relative; max-width: 400px; margin-bottom: 16px; }
+.barra-busqueda input { padding-left: 36px; }
+.barra-busqueda::before {
+  content: '🔍'; position: absolute;
+  left: 10px; top: 50%; transform: translateY(-50%);
+  font-size: 14px; pointer-events: none;
+}
+.lista-cards { display: flex; flex-direction: column; gap: 8px; max-width: 700px; }
+.item-lista {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--bg2); border: 1px solid var(--borde);
+  border-radius: var(--radio); padding: 12px 14px;
+}
+.cliente-info { flex: 1; min-width: 0; }
+.cliente-info strong { display: block; }
+.tel-gris { font-size: 12px; color: var(--texto2); }
+.acciones-item { display: flex; gap: 6px; }
+.acciones-item button {
+  padding: 6px 10px; border-radius: 6px;
+  background: var(--bg3); font-size: 13px;
+  border: 1px solid var(--borde);
+}
+.acciones-item button:hover { border-color: var(--acento); }
+.btn-sello {
+  background: var(--acento) !important; color: #0f0f0f !important;
+  font-weight: 700 !important; border: none !important;
+}
+.btn-sello:hover { background: var(--acento2) !important; }
+.sin-datos { color: var(--texto2); padding: 24px 0; text-align: center; }
+
+/* ── Tarjeta de sellos ───────────────────────────────── */
+.tarjeta-sellos {
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  gap: 10px; margin: 20px 0;
+}
+.sello {
+  aspect-ratio: 1; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; border: 2px solid var(--borde);
+  background: var(--bg3); transition: all .2s;
+}
+.sello.activo {
+  border-color: var(--acento);
+  background: rgba(212,168,83,.15);
+  box-shadow: 0 0 12px rgba(212,168,83,.3);
+}
+.sellos-contador {
+  text-align: center; font-size: 15px; color: var(--texto2);
+  margin-bottom: 16px;
+}
+.premio-banner {
+  background: rgba(212,168,83,.15); border: 1px solid var(--acento);
+  border-radius: var(--radio); padding: 12px 16px;
+  color: var(--acento); font-weight: 700; text-align: center;
+  margin-bottom: 16px;
+}
+.sellos-controls {
+  display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px;
+}
+.sellos-controls select,
+.sellos-controls input[type=number] {
+  flex: 1; min-width: 120px;
+}
+.sellos-controls input[type=number] { max-width: 80px; }
+
+/* ── Modales ─────────────────────────────────────────── */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  background: rgba(0,0,0,.7); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+.modal-box {
+  background: var(--bg2); border: 1px solid var(--borde);
+  border-radius: 14px; padding: 28px; width: 100%; max-width: 440px;
+  box-shadow: var(--shadow); max-height: 90vh; overflow-y: auto;
+}
+.modal-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 20px;
+}
+.modal-titulo { font-size: 18px; font-weight: 700; }
+.btn-cerrar-modal {
+  background: var(--bg3); color: var(--texto2);
+  border: 1px solid var(--borde); border-radius: 6px;
+  width: 32px; height: 32px; font-size: 16px;
+}
+.btn-cerrar-modal:hover { border-color: var(--rojo); color: var(--rojo); }
+.modal-form .form-grupo { margin-bottom: 14px; }
+.modal-footer { margin-top: 20px; display: flex; gap: 10px; justify-content: flex-end; }
+
+/* ── Autocomplete ────────────────────────────────────── */
+.autocomplete-wrap { position: relative; }
+#sugerencias-cita {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 300;
+  background: var(--bg2); border: 1px solid var(--acento);
+  border-radius: 0 0 var(--radio) var(--radio);
+}
+.sugerencia-item {
+  padding: 10px 12px; cursor: pointer; font-size: 13px;
+  border-bottom: 1px solid var(--borde);
+}
+.sugerencia-item:hover { background: var(--bg3); color: var(--acento); }
+.sugerencia-item:last-child { border-bottom: none; }
+
+/* ── Config ──────────────────────────────────────────── */
+.config-seccion {
+  background: var(--bg2); border: 1px solid var(--borde);
+  border-radius: var(--radio); padding: 24px; margin-bottom: 20px; max-width: 600px;
+}
+.config-seccion h3 {
+  font-size: 15px; font-weight: 700; margin-bottom: 16px;
+  color: var(--acento); display: flex; align-items: center; gap: 6px;
+}
+
+/* ── Responsive ──────────────────────────────────────── */
+@media (max-width: 600px) {
+  .nav-btn { padding: 7px 10px; font-size: 12px; }
+  .nav-brand span:last-child { display: none; }
+  .pantalla { padding: 68px 10px 20px; }
+  .modal-box { padding: 20px 16px; }
+  .col-barbero { flex: 0 0 220px; }
+}
+</style>
 </head>
 <body>
 
-  <!-- ══ PANTALLA DE INICIO (Splash + Login) ══ -->
-  <div id="pantallaLogin">
-
-    <!-- Splash con GIF -->
-    <div id="splash" class="splash">
-      <img src="img/LOGO.gif" alt="Logo" class="splash-gif" onerror="this.style.display='none';document.getElementById('splashEmoji').style.display='block'"/>
-      <!-- <span id="splashEmoji" style="display:none;font-size:80px">🦷</span> -->
+<!-- ══════════════════════════════════════════════════════
+     PANTALLA: LOGIN
+════════════════════════════════════════════════════════ -->
+<div id="pantalla-login" class="pantalla">
+  <div class="login-box">
+    <div class="login-logo">
+      <span class="icono">💈</span>
+      <h1 id="login-nombre-negocio">VillanosBarber</h1>
+      <p>Sistema de gestión</p>
     </div>
-
-    <!-- Formulario login -->
-    <div id="formLogin" class="login-wrap oculto">
-      <div class="login-box">
-        <img src="img/logo.gif" alt="Logo" class="login-logo" onerror="this.style.display='none';document.getElementById('loginEmoji').style.display='block'"/>
-        <span id="loginEmoji" style="display:none;font-size:60px;text-align:center;display:block">🦷</span>
-        <h2 id="loginClinicaNombre" class="login-titulo">DentiZac</h2>
-        <div id="loginError" class="login-error oculto">Usuario o contraseña incorrectos</div>
-        <label class="login-label">Usuario</label>
-        <input type="text" id="loginUsuario" class="login-input" placeholder="Ingresa tu usuario" autocomplete="username"/>
-        <label class="login-label">Contraseña</label>
-        <input type="password" id="loginPassword" class="login-input" placeholder="Ingresa tu contraseña" autocomplete="current-password"/>
-        <button class="btn-primary login-btn" onclick="hacerLogin()">Entrar</button>
-      </div>
+    <div class="form-grupo">
+      <label>Usuario</label>
+      <input id="inp-usuario" type="text" placeholder="admin" autocomplete="username">
     </div>
-
-  </div>
-
-  <!-- ══ APP PRINCIPAL (oculta hasta login) ══ -->
-  <div id="appPrincipal" class="oculto">
-
-  <!-- ══ HEADER ══ -->
-  <header> 
-    <div class="header-inner">
-      <span class="logo">🦷 <span id="clinicaNombre">DentiZac</span></span>
-      <nav class="nav-desktop">
-        <button onclick="mostrarSeccion('agenda')" data-sec="agenda">Agenda</button>
-        <button onclick="mostrarSeccion('pacientes')" data-sec="pacientes">Pacientes</button>
-        <button onclick="mostrarSeccion('dentistas')" data-sec="dentistas">Dentistas</button>
-        <button onclick="mostrarSeccion('resumen')" data-sec="resumen">Resumen</button>
-        <button onclick="mostrarSeccion('usuarios')" data-sec="usuarios">👤 Usuarios</button>
-        <button onclick="mostrarSeccion('config')" data-sec="config">⚙️ Config</button>
-        <button class="btn-logout-nav" onclick="cerrarSesion()">🚪 Salir</button>
-      </nav>
-    </div>
-  </header>
-
-  <!-- ══ MAIN ══ -->
-  <main id="main">
-
-    <!-- AGENDA -->
-    <section id="sec-agenda" class="seccion">
-      <div class="sec-header">
-        <h2>📅 Agenda</h2>
-        <button class="btn-primary" onclick="abrirModalCita()">+ Nueva cita</button>
-      </div>
-
-      <!-- CALENDARIO -->
-      <div class="calendario-wrap">
-        <div class="cal-nav">
-          <button class="cal-nav-btn" onclick="cambiarMes(-1)">‹</button>
-          <span id="calTitulo" class="cal-titulo"></span>
-          <button class="cal-nav-btn" onclick="cambiarMes(1)">›</button>
-        </div>
-        <div class="cal-leyenda">
-          <span class="ley-item"><span class="ley-dot ley-lleno"></span>Lleno</span>
-          <span class="ley-item"><span class="ley-dot ley-ocupado"></span>Con citas</span>
-          <span class="ley-item"><span class="ley-dot ley-libre"></span>Libre</span>
-        </div>
-        <div class="cal-grid" id="calGrid"></div>
-      </div>
-
-      <div class="filtros">
-        <input type="date" id="filtroFecha" onchange="renderCitas()"/>
-        <select id="filtroDentista" onchange="renderCitas()">
-          <option value="">Todos los dentistas</option>
-        </select>
-        <button class="btn-secondary btn-sm" onclick="limpiarFiltroFecha()">Ver todas</button>
-      </div>
-      <div id="listaCitas" class="lista-cards"></div>
-    </section>
-
-    <!-- PACIENTES -->
-    <section id="sec-pacientes" class="seccion oculto">
-      <div class="sec-header">
-        <h2>👥 Pacientes</h2>
-        <button class="btn-primary" onclick="abrirModalPaciente()">+ Nuevo paciente</button>
-      </div>
-      <input type="text" id="buscarPaciente" placeholder="Buscar paciente…" oninput="renderPacientes()" class="buscador"/>
-      <div id="listaPacientes" class="lista-cards"></div>
-    </section>
-
-    <!-- DENTISTAS -->
-    <section id="sec-dentistas" class="seccion oculto">
-      <div class="sec-header">
-        <h2>🩺 Dentistas</h2>
-        <button class="btn-primary" onclick="abrirModalDentista()">+ Nuevo dentista</button>
-      </div>
-      <div id="listaDentistas" class="lista-cards"></div>
-    </section>
-
-    <!-- RESUMEN -->
-    <section id="sec-resumen" class="seccion oculto">
-      <h2>📊 Resumen</h2>
-      <div id="contenidoResumen"></div>
-    </section>
-
-    <!-- USUARIOS -->
-    <section id="sec-usuarios" class="seccion oculto">
-      <div class="sec-header">
-        <h2>👤 Usuarios</h2>
-        <button class="btn-primary" onclick="abrirModalUsuario()">+ Nuevo usuario</button>
-      </div>
-      <div id="listaUsuarios" class="lista-cards"></div>
-    </section>
-
-    <!-- CONFIG -->
-    <section id="sec-config" class="seccion oculto">
-      <h2>⚙️ Configuración</h2>
-      <div class="form-card">
-        <label>Nombre de la clínica</label>
-        <input type="text" id="cfgNombre" placeholder="Clínica Dental"/>
-        <label>Minutos de aviso antes de cita (dentista)</label>
-        <input type="number" id="cfgMinutos" min="5" max="120" value="30"/>
-        <label>ApiKey CallMeBot para pacientes (global)</label>
-        <input type="text" id="cfgPacienteApikey" placeholder="ApiKey para notificar pacientes"/>
-        <button class="btn-primary" onclick="guardarConfig()">Guardar configuración</button>
-        <p class="ayuda">
-          Para activar CallMeBot: manda un WhatsApp a <strong>+34 644 52 87 97</strong> con el texto <code>I allow callmebot to send me messages</code> y recibirás tu ApiKey.
-        </p>
-      </div>
-
-      <div class="form-card" style="margin-top:16px">
-        <h3 style="margin:0 0 12px;font-size:1rem">🔐 Acceso al sistema</h3>
-        <label>Usuario</label>
-        <input type="text" id="cfgUsuario" placeholder="admin" autocomplete="off"/>
-        <label>Contraseña nueva</label>
-        <input type="password" id="cfgPassword" placeholder="Dejar vacío para no cambiar" autocomplete="new-password"/>
-        <label>Confirmar contraseña</label>
-        <input type="password" id="cfgPasswordConfirm" placeholder="Repite la contraseña" autocomplete="new-password"/>
-        <button class="btn-primary" onclick="guardarCredenciales()">Cambiar credenciales</button>
-      </div>
-
-    </section>
-
-  </main>
-
-  <!-- ══ NAV MÓVIL ══ -->
-  <nav class="nav-mobile">
-    <button onclick="mostrarSeccion('agenda')" data-sec="agenda">📅<span>Agenda</span></button>
-    <button onclick="mostrarSeccion('pacientes')" data-sec="pacientes">👥<span>Pacientes</span></button>
-    <button onclick="mostrarSeccion('dentistas')" data-sec="dentistas">🩺<span>Dentistas</span></button>
-    <button onclick="mostrarSeccion('config')" data-sec="config">⚙️<span>Config</span></button>
-    <button class="nav-mobile-logout" onclick="cerrarSesion()">🚪<span>Salir</span></button>
-  </nav>
-
-  <!-- ════════════════════════ MODALES ════════════════════════ -->
-
-  <!-- Modal Usuario -->
-  <div id="modalUsuario" class="modal oculto">
-    <div class="modal-box">
-      <h3 id="modalUsuarioTitulo">Nuevo usuario</h3>
-      <input type="hidden" id="usuarioId"/>
-      <label>Nombre completo *</label>
-      <input type="text" id="usuarioNombre" placeholder="Dr. García"/>
-      <label>Usuario (para login) *</label>
-      <input type="text" id="usuarioLogin" placeholder="dr.garcia" autocomplete="off"/>
-      <label>Contraseña *</label>
-      <input type="password" id="usuarioPassword" placeholder="Mínimo 4 caracteres" autocomplete="new-password"/>
-      <label>Rol *</label>
-      <select id="usuarioRol" onchange="toggleDentistaVinculado()">
-        <option value="admin">Administrador</option>
-        <option value="dentista">Dentista</option>
-      </select>
-      <div id="wrapDentistaVinculado" class="oculto">
-        <label>Vincular a dentista (opcional)</label>
-        <select id="usuarioDentistaId">
-          <option value="">— Sin vincular —</option>
-        </select>
-        <p style="font-size:.78rem;color:var(--gris);margin:4px 0 0">Si lo vinculas, solo verá las citas de ese dentista.</p>
-      </div>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
-        <input type="checkbox" id="usuarioActivo" checked/>
-        <span>Usuario activo</span>
-      </label>
-      <div class="modal-btns">
-        <button class="btn-secondary" onclick="cerrarModal('modalUsuario')">Cancelar</button>
-        <button class="btn-primary" onclick="guardarUsuario()">Guardar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Cita -->
-  <div id="modalCita" class="modal oculto">
-    <div class="modal-box">
-      <h3 id="modalCitaTitulo">Nueva cita</h3>
-      <input type="hidden" id="citaId"/>
-      <label>Paciente *</label>
-      <select id="citaPaciente"></select>
-      <label>Dentista *</label>
-      <select id="citaDentista"></select>
-      <label>Fecha y hora *</label>
-      <input type="datetime-local" id="citaFecha"/>
-      <label>Motivo</label>
-      <input type="text" id="citaMotivo" placeholder="Limpieza, extracción, revisión…"/>
-      <label>Notas</label>
-      <textarea id="citaNotas" rows="2"></textarea>
-      <div class="modal-btns">
-        <button class="btn-secondary" onclick="cerrarModal('modalCita')">Cancelar</button>
-        <button class="btn-primary" onclick="guardarCita()">Guardar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Paciente -->
-  <div id="modalPaciente" class="modal oculto">
-    <div class="modal-box">
-      <h3 id="modalPacienteTitulo">Nuevo paciente</h3>
-      <input type="hidden" id="pacienteId"/>
-      <label>Nombre completo *</label>
-      <input type="text" id="pacienteNombre"/>
-      <label>Teléfono (con lada, ej: 524921234567)</label>
-      <input type="tel" id="pacienteTelefono"/>
-      <label>Correo electrónico</label>
-      <input type="email" id="pacienteEmail"/>
-      <label>Fecha de nacimiento</label>
-      <input type="date" id="pacienteFechaNac"/>
-      <label>Dirección</label>
-      <input type="text" id="pacienteDireccion"/>
-      <label>Notas generales</label>
-      <textarea id="pacienteNotas" rows="2"></textarea>
-      <div class="modal-btns">
-        <button class="btn-secondary" onclick="cerrarModal('modalPaciente')">Cancelar</button>
-        <button class="btn-primary" onclick="guardarPaciente()">Guardar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Dentista -->
-  <div id="modalDentista" class="modal oculto">
-    <div class="modal-box">
-      <h3 id="modalDentistaTitulo">Nuevo dentista</h3>
-      <input type="hidden" id="dentistaId"/>
-      <label>Nombre *</label>
-      <input type="text" id="dentistaNombre"/>
-      <label>Teléfono WhatsApp (con lada, ej: 524921234567)</label>
-      <input type="tel" id="dentistaTelefono"/>
-      <label>ApiKey CallMeBot</label>
-      <input type="text" id="dentistaApikey" placeholder="Ej: 1234567"/>
-      <label>Especialidad</label>
-      <input type="text" id="dentistaEspecialidad" placeholder="Ortodoncia, Endodoncia…"/>
-      <hr style="margin:12px 0;border-color:#eee"/>
-      <p style="font-size:.8rem;color:var(--gris);margin:0 0 8px">🔐 Acceso del dentista a la app</p>
-      <label>Usuario (para login)</label>
-      <input type="text" id="dentistaLoginUsuario" placeholder="Ej: dr.garcia" autocomplete="off"/>
+    <div class="form-grupo">
       <label>Contraseña</label>
-      <input type="password" id="dentistaLoginPassword" placeholder="Mínimo 4 caracteres" autocomplete="new-password"/>
-      <div class="modal-btns">
-        <button class="btn-secondary" onclick="cerrarModal('modalDentista')">Cancelar</button>
-        <button class="btn-primary" onclick="guardarDentista()">Guardar</button>
-      </div>
+      <input id="inp-password" type="password" placeholder="••••••" autocomplete="current-password">
+    </div>
+    <button id="btn-login" class="btn-primario" onclick="hacerLogin()">Entrar</button>
+    <div id="login-error"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     NAV
+════════════════════════════════════════════════════════ -->
+<nav id="nav-principal" class="oculto">
+  <div class="nav-brand">💈 <span>VillanosBarber</span></div>
+  <div class="nav-tabs">
+    <button class="nav-btn" data-nav="agenda"   onclick="mostrarPantalla('agenda');   cargarAgenda()">📅 Agenda</button>
+    <button class="nav-btn" data-nav="walkin"   onclick="mostrarPantalla('walkin')">⚡ Walk-in</button>
+    <button class="nav-btn" data-nav="clientes" onclick="mostrarPantalla('clientes'); cargarClientes()">👤 Clientes</button>
+    <button class="nav-btn" data-nav="config"   onclick="mostrarPantalla('config');   cargarConfig()">⚙️ Config</button>
+  </div>
+  <div class="nav-usuario">
+    <span id="nombre-usuario-nav"></span>
+    <button class="btn-cerrar-sesion" onclick="cerrarSesion()">Salir</button>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════
+     PANTALLA: AGENDA
+════════════════════════════════════════════════════════ -->
+<div id="pantalla-agenda" class="pantalla oculto">
+  <!-- Stats rápidas -->
+  <div class="stats-row" id="stats-row">
+    <div class="stat-card">
+      <div class="stat-num" id="stat-citas-hoy">—</div>
+      <div class="stat-label">Citas hoy</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num" id="stat-clientes">—</div>
+      <div class="stat-label">Clientes</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num" id="stat-barberos">—</div>
+      <div class="stat-label">Barberos</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-num" id="stat-premios">—</div>
+      <div class="stat-label">Premios pend.</div>
     </div>
   </div>
 
-  <!-- Modal WhatsApp manual -->
-  <div id="modalWA" class="modal oculto">
-    <div class="modal-box">
-      <h3>📱 Enviar recordatorio</h3>
-      <p id="waMsg"></p>
-      <div class="modal-btns">
-        <button class="btn-secondary" onclick="cerrarModal('modalWA')">Cancelar</button>
-        <a id="waLink" href="#" target="_blank" class="btn-wa" onclick="cerrarModal('modalWA')">Abrir WhatsApp</a>
-      </div>
+  <div class="agenda-toolbar">
+    <button class="btn-nav-fecha" onclick="cambiarFecha(-1)">‹</button>
+    <input id="inp-fecha-agenda" type="date">
+    <button class="btn-nav-fecha" onclick="cambiarFecha(1)">›</button>
+    <select id="sel-barbero-agenda" class="select-barbero">
+      <option value="">— Todos los barberos —</option>
+    </select>
+    <button class="btn-accion" onclick="nuevaCita('')">+ Nueva cita</button>
+  </div>
+
+  <div class="columnas-agenda" id="columnas-agenda">
+    <p class="sin-datos">Cargando agenda…</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     PANTALLA: WALK-IN (registro rápido)
+════════════════════════════════════════════════════════ -->
+<div id="pantalla-walkin" class="pantalla oculto">
+  <div class="pantalla-header">
+    <span class="pantalla-titulo">⚡ Registro Walk-in</span>
+  </div>
+  <div class="walkin-form">
+    <h2>💈 Cliente llegó sin cita</h2>
+    <div class="form-grupo">
+      <label>Nombre del cliente</label>
+      <input id="walkin-nombre" type="text" placeholder="Nombre completo"
+        list="walkin-datalist">
+      <datalist id="walkin-datalist"></datalist>
+    </div>
+    <div class="form-grupo">
+      <label>Teléfono (para WhatsApp)</label>
+      <input id="walkin-tel" type="tel" placeholder="52 491 123 4567">
+    </div>
+    <div class="form-grupo">
+      <label>Barbero</label>
+      <select id="walkin-barbero" class="select-barbero">
+        <option value="">— Sin asignar —</option>
+      </select>
+    </div>
+    <button class="btn-primario" onclick="registrarWalkIn()">
+      ✂️ Registrar y agregar sello
+    </button>
+    <div id="walkin-resultado"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     PANTALLA: CLIENTES
+════════════════════════════════════════════════════════ -->
+<div id="pantalla-clientes" class="pantalla oculto">
+  <div class="pantalla-header">
+    <span class="pantalla-titulo">👤 Clientes</span>
+    <button class="btn-accion" onclick="nuevoCliente()">+ Nuevo cliente</button>
+  </div>
+  <div class="barra-busqueda">
+    <input id="inp-buscar-cliente" type="text" placeholder="Buscar por nombre o teléfono…"
+      oninput="buscarCliente()">
+  </div>
+  <ul class="lista-cards" id="lista-clientes">
+    <li class="sin-datos">Cargando…</li>
+  </ul>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     PANTALLA: CONFIG
+════════════════════════════════════════════════════════ -->
+<div id="pantalla-config" class="pantalla oculto">
+  <div class="pantalla-header">
+    <span class="pantalla-titulo">⚙️ Configuración</span>
+  </div>
+
+  <!-- Barberos -->
+  <div class="config-seccion">
+    <h3>✂️ Barberos</h3>
+    <ul id="lista-barberos" class="lista-cards" style="margin-bottom:16px"></ul>
+    <button class="btn-accion" onclick="nuevoBarbero()">+ Agregar barbero</button>
+  </div>
+
+  <!-- Negocio -->
+  <div class="config-seccion">
+    <h3>🏪 Datos del negocio</h3>
+    <div class="form-grupo">
+      <label>Nombre del negocio</label>
+      <input id="cfg-nombre" type="text" placeholder="VillanosBarber">
+    </div>
+    <div class="form-grupo">
+      <label>Teléfono WhatsApp del negocio</label>
+      <input id="cfg-telefono" type="tel" placeholder="52 491 123 4567">
+    </div>
+    <div class="form-grupo">
+      <label>CallMeBot API Key (avisos a barberos)</label>
+      <input id="cfg-callmebot" type="text" placeholder="xxxx">
+    </div>
+    <button class="btn-accion" onclick="guardarConfig()">Guardar</button>
+  </div>
+
+  <!-- Lealtad -->
+  <div class="config-seccion">
+    <h3>🎁 Programa de lealtad</h3>
+    <p style="color:var(--texto2); font-size:13px; margin-bottom:12px">
+      Los clientes acumulan 1 sello por visita. Al completar 10 sellos ganan un corte gratis.
+      La tarjeta se puede compartir por WhatsApp como enlace web.
+    </p>
+    <div style="background:var(--bg3); border-radius:var(--radio); padding:14px; font-size:13px; color:var(--texto2)">
+      🔗 Enlace tarjeta: <strong>https://tudominio.com/tarjeta/[id-cliente]</strong><br>
+      📲 El cliente la puede guardar en su teléfono como acceso directo.
     </div>
   </div>
 
-  <!-- Modal Historial Clínico -->
-  <div id="modalHistorial" class="modal oculto">
-    <div class="modal-box modal-large">
-      <div class="historial-header">
-        <h3>📋 Historial clínico — <span id="histNombre"></span></h3>
-        <button class="btn-icon" onclick="cerrarModal('modalHistorial')">✕</button>
-      </div>
+  <!-- Cambiar contraseña admin -->
+  <div class="config-seccion">
+    <h3>🔒 Contraseña de admin</h3>
+    <div class="form-grupo">
+      <label>Nueva contraseña</label>
+      <input id="cfg-nueva-pass" type="password" placeholder="Mínimo 6 caracteres">
+    </div>
+    <div class="form-grupo">
+      <label>Confirmar contraseña</label>
+      <input id="cfg-confirmar-pass" type="password" placeholder="Repite la contraseña">
+    </div>
+    <button class="btn-secundario" onclick="cambiarPassword()">Cambiar contraseña</button>
+  </div>
+</div>
 
-      <!-- Tabs -->
-      <div class="tabs">
-        <button class="tab activo" onclick="cambiarTab('datos')">Datos</button>
-        <button class="tab" onclick="cambiarTab('tratamientos')">Tratamientos</button>
-        <button class="tab" onclick="cambiarTab('radiografias')">Radiografías</button>
-      </div>
-
-      <!-- Tab Datos -->
-      <div id="tabDatos" class="tab-panel">
-        <div class="datos-grid">
-          <div><span class="lbl">Teléfono</span><span id="histTel"></span></div>
-          <div><span class="lbl">Email</span><span id="histEmail"></span></div>
-          <div><span class="lbl">Fecha nac.</span><span id="histFechaNac"></span></div>
-          <div><span class="lbl">Dirección</span><span id="histDir"></span></div>
-        </div>
-        <div class="notas-box">
-          <span class="lbl">Notas generales</span>
-          <p id="histNotas"></p>
-        </div>
-        <div class="balance-box">
-          <h4>💰 Balance global</h4>
-          <div class="balance-row">
-            <span>Total tratamientos:</span><strong id="balTotal"></strong>
-          </div>
-          <div class="balance-row">
-            <span>Total pagado:</span><strong id="balPagado" class="verde"></strong>
-          </div>
-          <div class="balance-row">
-            <span>Saldo pendiente:</span><strong id="balSaldo" class="rojo"></strong>
-          </div>
+<!-- ══════════════════════════════════════════════════════
+     MODAL: NUEVA CITA
+════════════════════════════════════════════════════════ -->
+<div id="modal-cita" class="modal-overlay oculto" onclick="if(event.target===this)cerrarModal('modal-cita')">
+  <div class="modal-box">
+    <div class="modal-header">
+      <span class="modal-titulo" id="modal-cita-titulo">Nueva cita</span>
+      <button class="btn-cerrar-modal" onclick="cerrarModal('modal-cita')">✕</button>
+    </div>
+    <div class="modal-form">
+      <input type="hidden" id="cita-id">
+      <div class="form-grupo">
+        <label>Cliente</label>
+        <div class="autocomplete-wrap">
+          <input id="cita-cliente-nombre" type="text" placeholder="Nombre del cliente"
+            oninput="buscarClienteEnCita()">
+          <input type="hidden" id="cita-cliente-id">
+          <div id="sugerencias-cita"></div>
         </div>
       </div>
-
-      <!-- Tab Tratamientos -->
-      <div id="tabTratamientos" class="tab-panel oculto">
-        <button class="btn-primary mb-8" onclick="abrirFormTratamiento()">+ Agregar tratamiento</button>
-
-        <!-- Formulario tratamiento -->
-        <div id="formTratamiento" class="form-inline oculto">
-          <input type="hidden" id="tratId"/>
-          <input type="text" id="tratNombre" placeholder="Nombre del tratamiento *"/>
-          <input type="text" id="tratDesc" placeholder="Descripción"/>
-          <input type="date" id="tratFecha"/>
-          <div class="dos-col">
-            <input type="number" id="tratCosto" placeholder="Costo $" min="0" step="0.01"/>
-            <input type="number" id="tratPagado" placeholder="Pagado $" min="0" step="0.01"/>
-          </div>
-          <select id="tratEstado">
-            <option value="pendiente">Pendiente</option>
-            <option value="en_proceso">En proceso</option>
-            <option value="terminado">Terminado</option>
-          </select>
-          <textarea id="tratNotas" rows="2" placeholder="Notas del tratamiento"></textarea>
-          <div class="form-btns">
-            <button class="btn-secondary btn-sm" onclick="cancelarFormTratamiento()">Cancelar</button>
-            <button class="btn-primary btn-sm" onclick="guardarTratamiento()">Guardar</button>
-          </div>
-        </div>
-
-        <div id="listaTratamientos"></div>
+      <div class="form-grupo">
+        <label>Barbero</label>
+        <select id="cita-barbero" class="select-barbero">
+          <option value="">— Seleccionar —</option>
+        </select>
       </div>
-
-      <!-- Tab Radiografías -->
-      <div id="tabRadiografias" class="tab-panel oculto">
-        <div class="upload-area">
-          <label class="btn-secondary">
-            📎 Subir imagen/PDF
-            <input type="file" id="archivoRx" accept="image/*,.pdf" style="display:none" onchange="subirRadiografia()"/>
-          </label>
-          <input type="text" id="rxNombre" placeholder="Nombre (opcional)"/>
-          <input type="text" id="rxNotas" placeholder="Notas (opcional)"/>
-        </div>
-        <div id="listaRadiografias" class="rx-grid"></div>
+      <div class="form-grupo">
+        <label>Hora</label>
+        <input id="cita-hora" type="time" step="900">
       </div>
-
+      <div class="form-grupo">
+        <label>Servicio</label>
+        <input id="cita-servicio" type="text" placeholder="Corte, barba, fade…">
+      </div>
+      <div class="form-grupo">
+        <label>Notas</label>
+        <textarea id="cita-notas" rows="2" placeholder="Notas adicionales"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-secundario" onclick="cerrarModal('modal-cita')">Cancelar</button>
+      <button class="btn-accion" onclick="guardarCita()">Guardar cita</button>
     </div>
   </div>
+</div>
 
-  </div><!-- /appPrincipal -->
+<!-- ══════════════════════════════════════════════════════
+     MODAL: CLIENTE
+════════════════════════════════════════════════════════ -->
+<div id="modal-cliente" class="modal-overlay oculto" onclick="if(event.target===this)cerrarModal('modal-cliente')">
+  <div class="modal-box">
+    <div class="modal-header">
+      <span class="modal-titulo">Cliente</span>
+      <button class="btn-cerrar-modal" onclick="cerrarModal('modal-cliente')">✕</button>
+    </div>
+    <div class="modal-form">
+      <input type="hidden" id="cliente-id">
+      <div class="form-grupo">
+        <label>Nombre *</label>
+        <input id="cliente-nombre" type="text" placeholder="Nombre completo">
+      </div>
+      <div class="form-grupo">
+        <label>Teléfono</label>
+        <input id="cliente-tel" type="tel" placeholder="52 491 123 4567">
+      </div>
+      <div class="form-grupo">
+        <label>Notas</label>
+        <textarea id="cliente-notas" rows="2" placeholder="Preferencias, estilo…"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-secundario" onclick="cerrarModal('modal-cliente')">Cancelar</button>
+      <button class="btn-accion" onclick="guardarCliente()">Guardar</button>
+    </div>
+  </div>
+</div>
 
-  <script src="js/app.js"></script>
+<!-- ══════════════════════════════════════════════════════
+     MODAL: BARBERO
+════════════════════════════════════════════════════════ -->
+<div id="modal-barbero" class="modal-overlay oculto" onclick="if(event.target===this)cerrarModal('modal-barbero')">
+  <div class="modal-box">
+    <div class="modal-header">
+      <span class="modal-titulo">Barbero</span>
+      <button class="btn-cerrar-modal" onclick="cerrarModal('modal-barbero')">✕</button>
+    </div>
+    <div class="modal-form">
+      <input type="hidden" id="barbero-id">
+      <div class="form-grupo">
+        <label>Nombre *</label>
+        <input id="barbero-nombre" type="text" placeholder="Nombre del barbero">
+      </div>
+      <div class="form-grupo">
+        <label>Teléfono (para avisos WhatsApp)</label>
+        <input id="barbero-tel" type="tel" placeholder="52 491 123 4567">
+      </div>
+      <div class="form-grupo">
+        <label>Usuario (login)</label>
+        <input id="barbero-usuario" type="text" placeholder="usuario123">
+      </div>
+      <div class="form-grupo">
+        <label>Contraseña</label>
+        <input id="barbero-pass" type="password" placeholder="Dejar vacío = sin cambio">
+      </div>
+      <div class="form-grupo">
+        <label>Color en agenda</label>
+        <input id="barbero-color" type="color" value="#3b82f6" style="height:40px; padding:4px">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-secundario" onclick="cerrarModal('modal-barbero')">Cancelar</button>
+      <button class="btn-accion" onclick="guardarBarbero()">Guardar barbero</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     MODAL: SELLOS / TARJETA DE LEALTAD
+════════════════════════════════════════════════════════ -->
+<div id="modal-sellos" class="modal-overlay oculto" onclick="if(event.target===this)cerrarModal('modal-sellos')">
+  <div class="modal-box" style="max-width:420px">
+    <div class="modal-header">
+      <span class="modal-titulo">💈 Tarjeta de <span id="sellos-cliente-nombre">Cliente</span></span>
+      <button class="btn-cerrar-modal" onclick="cerrarModal('modal-sellos')">✕</button>
+    </div>
+
+    <div id="contenido-tarjeta">
+      <!-- Renderizado por renderizarTarjeta() -->
+    </div>
+
+    <button id="btn-canjear-premio" class="btn-accion" style="width:100%;margin-bottom:12px;display:none"
+      onclick="canjearPremio()">
+      🎁 Canjear premio
+    </button>
+
+    <div class="sellos-controls">
+      <select id="sellos-barbero" class="select-barbero">
+        <option value="">— Barbero —</option>
+      </select>
+      <input id="sellos-cantidad" type="number" min="1" max="5" value="1" style="max-width:70px" title="Sellos a agregar">
+      <button class="btn-accion" onclick="agregarSello()">+ Sello</button>
+    </div>
+
+    <div style="display:flex; gap:10px; margin-top:16px">
+      <button class="btn-secundario" style="flex:1"
+        onclick="compartirTarjeta()">
+        📲 Enviar por WhatsApp
+      </button>
+    </div>
+  </div>
+</div>
+
+<script src="app_barberia.js"></script>
+<script>
+// Config extra que depende del DOM
+async function cargarConfig() {
+  try {
+    var cfg = await api('/api/config');
+    document.getElementById('cfg-nombre').value    = cfg.negocio?.nombre || cfg.negocioNombre || '';
+    document.getElementById('cfg-telefono').value  = cfg.negocio?.telefono || '';
+    document.getElementById('cfg-callmebot').value = '';  // nunca se muestra
+  } catch(e) {}
+  renderizarSelectBarberos();
+}
+
+async function guardarConfig() {
+  var nombre    = document.getElementById('cfg-nombre').value.trim();
+  var telefono  = document.getElementById('cfg-telefono').value.trim();
+  await api('/api/config', {
+    method: 'PUT',
+    body: JSON.stringify({ negocio: { nombre, telefono } })
+  });
+  alert('✅ Configuración guardada');
+}
+
+async function cambiarPassword() {
+  var p1 = document.getElementById('cfg-nueva-pass').value;
+  var p2 = document.getElementById('cfg-confirmar-pass').value;
+  if (!p1) return alert('Escribe la nueva contraseña');
+  if (p1 !== p2) return alert('Las contraseñas no coinciden');
+  if (p1.length < 6) return alert('Mínimo 6 caracteres');
+  await api('/api/config', {
+    method: 'PUT',
+    body: JSON.stringify({ loginPassword: p1 })
+  });
+  alert('✅ Contraseña cambiada. Vuelve a iniciar sesión.');
+  cerrarSesion();
+}
+
+// Stats
+async function cargarStats() {
+  try {
+    var s = await api('/api/stats');
+    document.getElementById('stat-citas-hoy').textContent  = s.citasHoy;
+    document.getElementById('stat-clientes').textContent   = s.clientes;
+    document.getElementById('stat-barberos').textContent   = s.barberos;
+    document.getElementById('stat-premios').textContent    = s.premiosPendientes;
+  } catch(e) {}
+}
+
+// Recargar stats cada 2 min
+setInterval(() => { if (sesionUsuario) cargarStats(); }, 2 * 60 * 1000);
+
+// Cargar stats al abrir agenda
+var _iniciarAppOrig = iniciarApp;
+iniciarApp = async function() {
+  await _iniciarAppOrig();
+  cargarStats();
+  // Datalist para walk-in
+  actualizarDatalistWalkin();
+};
+
+function actualizarDatalistWalkin() {
+  var dl = document.getElementById('walkin-datalist');
+  if (!dl) return;
+  dl.innerHTML = '';
+  clientesList.forEach(c => {
+    var opt = document.createElement('option');
+    opt.value = c.nombre;
+    dl.appendChild(opt);
+  });
+}
+</script>
 </body>
 </html>

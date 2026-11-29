@@ -1,1008 +1,574 @@
-
-const express = require('express');
-const cors = require('cors');
-const cron = require('node-cron');
-const https = require('https');
-const path = require('path');
+// ============================================================
+//  VillanosBarber — server.js
+//  Node.js + Express + MongoDB Atlas + JWT
+// ============================================================
+require('dotenv').config();
+const express  = require('express');
 const { MongoClient, ObjectId } = require('mongodb');
+const bcrypt   = require('bcryptjs');
+const jwt      = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
+const cors     = require('cors');
+const path     = require('path');
+const https    = require('https');
 
-const app = express();
+const app  = express();
+const PORT = process.env.PORT || 3000;
+const MONGO_URI  = process.env.MONGO_URI  || 'mongodb://localhost:27017';
+const DB_NAME    = process.env.DB_NAME    || 'barberia';
+const JWT_SECRET = process.env.JWT_SECRET || 'villanosbarber_secret_2026';
+const BASE_URL   = process.env.BASE_URL   || 'https://villanosbarber.onrender.com';
+const SELLOS_PARA_PREMIO = 10;
+const OFFSET_MEXICO_MS   = 6 * 60 * 60 * 1000;
 
-app.use(express.json());
-app.use(cors({ origin: true, credentials: true }));
+// ── Middleware global ────────────────────────────────────────
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
 
-// ─── ARCHIVOS ESTÁTICOS DE DENTIZAC ──────────────────────────────────────────
-// Siempre utiliza la carpeta public que pertenece a este server.js.
-const PUBLIC_DIR = path.join(__dirname, 'public');
+// ── Rate limiting en /api/login ──────────────────────────────
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: 'Demasiados intentos. Espera 15 minutos.' }
+});
 
-app.use(express.static(PUBLIC_DIR));
-
-// ─── MongoDB ─────────────────────────────────────────────────────────────────
-
-const MONGO_URI = process.env.MONGO_URI || '';
-let db;
-
-async function conectarDB() {
-  if (!MONGO_URI) {
-    console.error('❌ Falta la variable MONGO_URI');
-    process.exit(1);
-  }
-
+// ── JWT middleware ───────────────────────────────────────────
+function authMiddleware(req, res, next) {
+  const header = req.headers['authorization'] || '';
+  const token  = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: 'No autenticado' });
   try {
-    const client = new MongoClient(MONGO_URI);
-    await client.connect();
-
-    db = client.db('clinica');
-
-    console.log('✅ Conectado a MongoDB Atlas');
-
-    const cfg = await db.collection('config').findOne({
-      _id: 'principal'
-    });
-
-    if (!cfg) {
-      await db.collection('config').insertOne({
-        _id: 'principal',
-        clinica: {
-          nombre: 'Clínica Dental',
-          direccion: '',
-          telefono: ''
-        },
-        loginUsuario: 'admin',
-        loginPassword: 'admin123',
-        msg_dentista: '📅 Recordatorio: Tienes cita con *{paciente}* hoy a las *{hora}* ({minutos} min)',
-        msg_paciente: 'Hola {nombre} 👋 Te recuerdo tu cita con {dentista} hoy {fecha} a las {hora}. ¡Te esperamos!',
-        msg_llegada: '✅ Tu paciente *{paciente}* ya llegó para la cita de las {hora}.',
-        minutos_aviso_dentista: 30,
-        minutos_aviso_paciente: 60
-      });
-
-      console.log('📋 Configuración inicial creada');
-    }
-
-  } catch (err) {
-    console.error('❌ Error conectando MongoDB:', err.message);
-    process.exit(1);
+    req.usuario = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch (e) {
+    return res.status(401).json({ error: 'Token inválido o expirado' });
   }
 }
 
-// ─── CALLMEBOT WHATSAPP ──────────────────────────────────────────────────────
+// ── MongoDB ──────────────────────────────────────────────────
+let db;
+MongoClient.connect(MONGO_URI, { useUnifiedTopology: true })
+  .then(client => {
+    db = client.db(DB_NAME);
+    console.log('MongoDB conectado — DB:', DB_NAME);
+    app.listen(PORT, () => console.log('Servidor en puerto', PORT));
+  })
+  .catch(err => { console.error('Error MongoDB:', err); process.exit(1); });
 
-function enviarWA(telefono, apikey, mensaje) {
-  return new Promise((resolve) => {
-    if (!telefono || !apikey) {
-      return resolve({
-        ok: false,
-        error: 'Sin teléfono o apikey'
-      });
-    }
+// ── Helpers ──────────────────────────────────────────────────
+function ahoraEnMexico() {
+  return new Date(Date.now() - OFFSET_MEXICO_MS);
+}
 
-    const tel = telefono.replace(/\D/g, '');
-
-    const url = `https://api.callmebot.com/whatsapp.php?phone=${tel}&apikey=${apikey}&text=${encodeURIComponent(mensaje)}`;
-
-    https.get(url, (res) => {
-      let data = '';
-
-      res.on('data', chunk => data += chunk);
-
-      res.on('end', () => {
-        console.log(`[WA] ✓ Enviado a ${telefono} (status ${res.statusCode})`);
-
-        resolve({
-          ok: res.statusCode === 200
-        });
-      });
-
-    }).on('error', (err) => {
-      console.error('[WA] Error:', err.message);
-
-      resolve({
-        ok: false,
-        error: err.message
-      });
+function enviarWhatsapp(telefono, mensaje) {
+  if (!telefono) return;
+  const cfg = db.collection('config').findOne({ _id: 'principal' });
+  Promise.resolve(cfg).then(c => {
+    if (!c || !c.callmebot_apikey_negocio) return;
+    const params = new URLSearchParams({
+      phone: telefono, text: mensaje, apikey: c.callmebot_apikey_negocio
     });
+    const url = 'https://api.callmebot.com/whatsapp.php?' + params.toString();
+    https.get(url, r => r.on('data', () => {})).on('error', () => {});
   });
 }
 
-function linkWA(telefono, mensaje) {
-  return `https://wa.me/${telefono.replace(/\D/g, '')}?text=${encodeURIComponent(mensaje)}`;
-}
+// ============================================================
+//  RUTAS PÚBLICAS (sin auth)
+// ============================================================
 
-// ─── SCHEDULER ────────────────────────────────────────────────────────────────
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
-const OFFSET_MEXICO_MS = 6 * 60 * 60 * 1000;
-
-cron.schedule('* * * * *', async () => {
-  if (!db) return;
-
+app.get('/api/nombre-negocio', async (_req, res) => {
   try {
-    const cfg = await db.collection('config').findOne({
-      _id: 'principal'
-    });
+    const cfg = await db.collection('config').findOne({ _id: 'principal' });
+    const nombre = cfg?.negocio?.nombre || cfg?.negocioNombre || 'VillanosBarber';
+    res.json({ negocioNombre: nombre });
+  } catch (e) { res.json({ negocioNombre: 'VillanosBarber' }); }
+});
 
-    if (!cfg) return;
+// ── Login ────────────────────────────────────────────────────
+app.post('/api/login', loginLimiter, async (req, res) => {
+  try {
+    const { usuario, password } = req.body || {};
+    if (!usuario || !password)
+      return res.status(400).json({ error: 'Faltan credenciales' });
 
-    const ahoraMexico = new Date(Date.now() - OFFSET_MEXICO_MS);
+    const cfg = await db.collection('config').findOne({ _id: 'principal' });
 
-    const citas = await db.collection('citas')
-      .find({ estado: { $ne: 'cancelada' } })
-      .toArray();
-
-    for (const cita of citas) {
-      if (!cita.fecha || !cita.hora) continue;
-
-      const [anio, mes, dia] = cita.fecha.split('-').map(Number);
-      const [hora, minuto] = cita.hora.split(':').map(Number);
-
-      const citaMexico = new Date(
-        Date.UTC(anio, mes - 1, dia, hora, minuto, 0)
-      );
-
-      const diffMin = Math.round(
-        (citaMexico - ahoraMexico) / 60000
-      );
-
-      if (!ObjectId.isValid(cita.pacienteId) ||
-          !ObjectId.isValid(cita.dentistaId)) {
-        continue;
-      }
-
-      const paciente = await db.collection('pacientes').findOne({
-        _id: new ObjectId(cita.pacienteId)
-      });
-
-      const dentista = await db.collection('dentistas').findOne({
-        _id: new ObjectId(cita.dentistaId)
-      });
-
-      if (!paciente || !dentista) continue;
-
-      const minDen = cfg.minutos_aviso_dentista || 30;
-
-      // Aviso al dentista
-      if (
-        diffMin >= 0 &&
-        diffMin <= minDen &&
-        !cita.aviso_dentista_enviado &&
-        dentista.telefono &&
-        dentista.callmebot_apikey
-      ) {
-        const msg = (cfg.msg_dentista ||
-          '📅 Cita con *{paciente}* a las *{hora}*')
-          .replace('{paciente}', paciente.nombre)
-          .replace('{hora}', cita.hora)
-          .replace('{fecha}', cita.fecha)
-          .replace('{minutos}', diffMin)
-          .replace('{dentista}', dentista.nombre);
-
-        const r = await enviarWA(
-          dentista.telefono,
-          dentista.callmebot_apikey,
-          msg
+    // Admin
+    if (cfg) {
+      const userMatch  = usuario === (cfg.loginUsuario || 'admin');
+      const passMatch  = cfg.loginPasswordHash
+        ? await bcrypt.compare(password, cfg.loginPasswordHash)
+        : password === (cfg.loginPassword || 'admin123');
+      if (userMatch && passMatch) {
+        const token = jwt.sign(
+          { rol: 'admin', nombre: 'Administrador', barberoId: null },
+          JWT_SECRET, { expiresIn: '8h' }
         );
-
-        if (r.ok) {
-          await db.collection('citas').updateOne(
-            { _id: cita._id },
-            { $set: { aviso_dentista_enviado: true } }
-          );
-
-          console.log(`[SCHEDULER] Aviso dentista → ${dentista.nombre}`);
-        }
-      }
-
-      // Aviso al paciente
-      const minPac = cfg.minutos_aviso_paciente || 60;
-
-      if (
-        diffMin > 0 &&
-        diffMin <= minPac &&
-        !cita.aviso_paciente_enviado &&
-        paciente.telefono
-      ) {
-        const msg = (cfg.msg_paciente ||
-          'Hola {nombre}, tu cita es hoy a las {hora}')
-          .replace('{nombre}', paciente.nombre)
-          .replace('{dentista}', dentista.nombre)
-          .replace('{fecha}', cita.fecha)
-          .replace('{hora}', cita.hora);
-
-        const apikey = cfg.paciente_apikey || dentista.callmebot_apikey;
-
-        if (apikey) {
-          const r = await enviarWA(
-            paciente.telefono,
-            apikey,
-            msg
-          );
-
-          if (r.ok) {
-            await db.collection('citas').updateOne(
-              { _id: cita._id },
-              { $set: { aviso_paciente_enviado: true } }
-            );
-
-            console.log(`[SCHEDULER] Aviso paciente → ${paciente.nombre}`);
-          }
-        }
+        return res.json({ ok: true, rol: 'admin', barberoId: null,
+          nombre: 'Administrador', token });
       }
     }
 
-  } catch (err) {
-    console.error('[SCHEDULER] Error:', err.message);
-  }
-});
-
-// Keep-alive
-cron.schedule('*/14 * * * *', () => {
-  console.log('[KEEP-ALIVE] Servidor activo:', new Date().toLocaleTimeString());
-});
-
-// ─── API: CONFIGURACIÓN ──────────────────────────────────────────────────────
-
-app.get('/api/config', async (req, res) => {
-  try {
-    const cfg = await db.collection('config').findOne({
-      _id: 'principal'
-    });
-
-    if (!cfg) return res.json({});
-
-    res.json({ ...cfg });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/config', async (req, res) => {
-  try {
-    await db.collection('config').updateOne(
-      { _id: 'principal' },
-      { $set: req.body },
-      { upsert: true }
-    );
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.get('/api/config-mensajes', async (req, res) => {
-  try {
-    const cfg = await db.collection('config').findOne({
-      _id: 'principal'
-    });
-
-    res.json(cfg || {});
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/config-mensajes', async (req, res) => {
-  try {
-    await db.collection('config').updateOne(
-      { _id: 'principal' },
-      { $set: req.body },
-      { upsert: true }
-    );
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── DENTISTAS ────────────────────────────────────────────────────────────────
-
-app.get('/api/dentistas', async (req, res) => {
-  try {
-    const lista = await db.collection('dentistas').find().toArray();
-
-    res.json(lista.map(d => ({
-      ...d,
-      id: d._id.toString()
-    })));
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/dentistas', async (req, res) => {
-  try {
-    const {
-      nombre,
-      telefono,
-      especialidad,
-      callmebot_apikey,
-      loginUsuario,
-      loginPassword
-    } = req.body;
-
-    if (!nombre) {
-      return res.status(400).json({ error: 'Falta el nombre' });
+    // Barbero individual
+    const barbero = await db.collection('barberos').findOne({ usuario });
+    if (barbero) {
+      const passOk = barbero.passwordHash
+        ? await bcrypt.compare(password, barbero.passwordHash)
+        : password === barbero.password;
+      if (passOk) {
+        const token = jwt.sign(
+          { rol: 'barbero', nombre: barbero.nombre, barberoId: barbero._id.toString() },
+          JWT_SECRET, { expiresIn: '8h' }
+        );
+        return res.json({ ok: true, rol: 'barbero', barberoId: barbero._id.toString(),
+          nombre: barbero.nombre, token });
+      }
     }
 
-    const result = await db.collection('dentistas').insertOne({
-      nombre,
-      telefono: telefono || '',
-      especialidad: especialidad || '',
-      callmebot_apikey: callmebot_apikey || '',
-      loginUsuario: loginUsuario || '',
-      loginPassword: loginPassword || '',
-      activo: true,
-      creado: new Date()
-    });
-
-    const nuevo = await db.collection('dentistas').findOne({
-      _id: result.insertedId
-    });
-
-    res.json({
-      ...nuevo,
-      id: nuevo._id.toString()
-    });
-
+    return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    console.error(e);
+    res.status(500).json({ error: 'Error interno' });
   }
 });
 
-app.put('/api/dentistas/:id', async (req, res) => {
-  try {
-    const update = { ...req.body };
+// ============================================================
+//  RUTAS PROTEGIDAS
+// ============================================================
 
-    if (!update.loginPassword) {
-      delete update.loginPassword;
-    }
-
-    await db.collection('dentistas').updateOne(
-      { _id: new ObjectId(req.params.id) },
-      { $set: update }
-    );
-
-    const upd = await db.collection('dentistas').findOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({
-      ...upd,
-      id: upd._id.toString()
-    });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrado' });
-  }
+// ── Config ──────────────────────────────────────────────────
+app.get('/api/config', authMiddleware, async (_req, res) => {
+  const cfg = await db.collection('config').findOne({ _id: 'principal' });
+  if (!cfg) return res.json({});
+  const { loginPassword, loginPasswordHash, loginUsuario,
+          callmebot_apikey_negocio, ...seguro } = cfg;
+  res.json(seguro);
 });
 
-app.delete('/api/dentistas/:id', async (req, res) => {
-  try {
-    await db.collection('dentistas').deleteOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrado' });
-  }
+app.put('/api/config', authMiddleware, async (req, res) => {
+  const { loginPassword, loginPasswordHash, loginUsuario,
+          callmebot_apikey_negocio, ...datos } = req.body || {};
+  await db.collection('config').updateOne(
+    { _id: 'principal' }, { $set: datos }, { upsert: true }
+  );
+  res.json({ ok: true });
 });
 
-// ─── USUARIOS ────────────────────────────────────────────────────────────────
-
-app.get('/api/usuarios', async (req, res) => {
-  try {
-    const lista = await db.collection('usuarios').find({}).toArray();
-
-    res.json(lista.map(u => ({
-      id: u._id.toString(),
-      nombre: u.nombre,
-      loginUsuario: u.loginUsuario,
-      loginPassword: u.loginPassword,
-      rol: u.rol,
-      dentistaId: u.dentistaId ? u.dentistaId.toString() : null,
-      activo: u.activo !== false
-    })));
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+// ── Barberos ─────────────────────────────────────────────────
+app.get('/api/barberos', authMiddleware, async (_req, res) => {
+  const lista = await db.collection('barberos').find().toArray();
+  res.json(lista.map(b => {
+    const { password, passwordHash, callmebot_apikey, ...seg } = b;
+    return { ...seg, id: b._id.toString() };
+  }));
 });
 
-app.post('/api/usuarios', async (req, res) => {
-  try {
-    const {
-      nombre,
-      loginUsuario,
-      loginPassword,
-      rol,
-      dentistaId,
-      activo
-    } = req.body;
+app.post('/api/barberos', authMiddleware, async (req, res) => {
+  const { nombre, telefono, usuario, password, color } = req.body || {};
+  if (!nombre) return res.status(400).json({ error: 'Nombre requerido' });
+  const doc = {
+    nombre, telefono: telefono || '', usuario: usuario || '',
+    color: color || '#3b82f6',
+    passwordHash: password ? await bcrypt.hash(password, 10) : ''
+  };
+  const r = await db.collection('barberos').insertOne(doc);
+  res.json({ ok: true, id: r.insertedId.toString() });
+});
 
-    if (!nombre || !loginUsuario || !loginPassword) {
-      return res.status(400).json({
-        error: 'nombre, loginUsuario y loginPassword son obligatorios'
-      });
-    }
+app.put('/api/barberos/:id', authMiddleware, async (req, res) => {
+  const { password, ...datos } = req.body || {};
+  if (password) datos.passwordHash = await bcrypt.hash(password, 10);
+  await db.collection('barberos').updateOne(
+    { _id: new ObjectId(req.params.id) }, { $set: datos }
+  );
+  res.json({ ok: true });
+});
 
-    const existe = await db.collection('usuarios').findOne({
-      loginUsuario
-    });
+app.delete('/api/barberos/:id', authMiddleware, async (req, res) => {
+  await db.collection('barberos').deleteOne({ _id: new ObjectId(req.params.id) });
+  res.json({ ok: true });
+});
 
-    if (existe) {
-      return res.status(400).json({
-        error: 'Ese nombre de usuario ya existe'
-      });
-    }
+// ── Clientes ─────────────────────────────────────────────────
+app.get('/api/clientes', authMiddleware, async (req, res) => {
+  const q = req.query.q ? req.query.q.trim() : '';
+  const filtro = q ? {
+    $or: [
+      { nombre: { $regex: q, $options: 'i' } },
+      { telefono: { $regex: q, $options: 'i' } }
+    ]
+  } : {};
+  const lista = await db.collection('clientes').find(filtro).limit(100).toArray();
+  res.json(lista.map(c => ({ ...c, id: c._id.toString() })));
+});
 
+app.post('/api/clientes', authMiddleware, async (req, res) => {
+  const { nombre, telefono, notas } = req.body || {};
+  if (!nombre) return res.status(400).json({ error: 'Nombre requerido' });
+  const doc = {
+    nombre: nombre.trim(),
+    telefono: (telefono || '').trim(),
+    notas: (notas || '').trim(),
+    creadoEn: new Date()
+  };
+  const r = await db.collection('clientes').insertOne(doc);
+  // Crear tarjeta de lealtad vacía automáticamente
+  await db.collection('sellos').insertOne({
+    clienteId: r.insertedId.toString(),
+    sellos: 0,
+    premiosGanados: 0,
+    historial: [],
+    actualizadoEn: new Date()
+  });
+  res.json({ ok: true, id: r.insertedId.toString() });
+});
+
+app.put('/api/clientes/:id', authMiddleware, async (req, res) => {
+  const { nombre, telefono, notas } = req.body || {};
+  await db.collection('clientes').updateOne(
+    { _id: new ObjectId(req.params.id) },
+    { $set: { nombre, telefono, notas } }
+  );
+  res.json({ ok: true });
+});
+
+app.delete('/api/clientes/:id', authMiddleware, async (req, res) => {
+  await db.collection('clientes').deleteOne({ _id: new ObjectId(req.params.id) });
+  res.json({ ok: true });
+});
+
+// ── Sellos / Tarjeta de lealtad ──────────────────────────────
+app.get('/api/clientes/:id/sellos', authMiddleware, async (req, res) => {
+  let tarjeta = await db.collection('sellos').findOne({ clienteId: req.params.id });
+  if (!tarjeta) {
+    // Crear si no existe
     const doc = {
-      nombre,
-      loginUsuario,
-      loginPassword,
-      rol: rol || 'dentista',
-      dentistaId: dentistaId || null,
-      activo: activo !== false,
-      creadoEn: new Date()
+      clienteId: req.params.id,
+      sellos: 0, premiosGanados: 0,
+      historial: [], actualizadoEn: new Date()
+    };
+    await db.collection('sellos').insertOne(doc);
+    tarjeta = doc;
+  }
+  res.json({ ...tarjeta, id: tarjeta._id?.toString() });
+});
+
+app.post('/api/clientes/:id/sellos/agregar', authMiddleware, async (req, res) => {
+  try {
+    const { cantidad = 1, barberoId, nota = '' } = req.body || {};
+    const cant = Math.max(1, Math.min(5, parseInt(cantidad) || 1));
+
+    let tarjeta = await db.collection('sellos').findOne({ clienteId: req.params.id });
+    if (!tarjeta) {
+      await db.collection('sellos').insertOne({
+        clienteId: req.params.id,
+        sellos: 0, premiosGanados: 0,
+        historial: [], actualizadoEn: new Date()
+      });
+      tarjeta = await db.collection('sellos').findOne({ clienteId: req.params.id });
+    }
+
+    let sellosActuales = tarjeta.sellos + cant;
+    let premioGanado  = false;
+    let premiosNuevos = 0;
+
+    while (sellosActuales >= SELLOS_PARA_PREMIO) {
+      sellosActuales -= SELLOS_PARA_PREMIO;
+      premiosNuevos++;
+      premioGanado = true;
+    }
+
+    const evento = {
+      fecha: new Date(),
+      tipo: 'sello',
+      cantidad: cant,
+      barberoId: barberoId || null,
+      nota,
+      sellosResultantes: sellosActuales
     };
 
-    const result = await db.collection('usuarios').insertOne(doc);
-
-    res.json({
-      id: result.insertedId.toString(),
-      ...doc
-    });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.put('/api/usuarios/:id', async (req, res) => {
-  try {
-    const update = { ...req.body };
-
-    delete update.id;
-
-    if (!update.loginPassword) {
-      delete update.loginPassword;
-    }
-
-    await db.collection('usuarios').updateOne(
-      { _id: new ObjectId(req.params.id) },
-      { $set: update }
+    await db.collection('sellos').updateOne(
+      { clienteId: req.params.id },
+      {
+        $set:  { sellos: sellosActuales, actualizadoEn: new Date() },
+        $inc:  { premiosGanados: premiosNuevos },
+        $push: { historial: evento }
+      }
     );
 
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.delete('/api/usuarios/:id', async (req, res) => {
-  try {
-    await db.collection('usuarios').deleteOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(404).json({ error: e.message });
-  }
-});
-
-// ─── PACIENTES ───────────────────────────────────────────────────────────────
-
-app.get('/api/pacientes', async (req, res) => {
-  try {
-    const lista = await db.collection('pacientes').find().toArray();
-
-    res.json(lista.map(p => ({
-      ...p,
-      id: p._id.toString()
-    })));
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/pacientes', async (req, res) => {
-  try {
-    const result = await db.collection('pacientes').insertOne({
-      ...req.body,
-      creado: new Date()
-    });
-
-    const nuevo = await db.collection('pacientes').findOne({
-      _id: result.insertedId
-    });
-
-    res.json({
-      ...nuevo,
-      id: nuevo._id.toString()
-    });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.put('/api/pacientes/:id', async (req, res) => {
-  try {
-    await db.collection('pacientes').updateOne(
-      { _id: new ObjectId(req.params.id) },
-      { $set: req.body }
-    );
-
-    const upd = await db.collection('pacientes').findOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({
-      ...upd,
-      id: upd._id.toString()
-    });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrado' });
-  }
-});
-
-app.delete('/api/pacientes/:id', async (req, res) => {
-  try {
-    await db.collection('pacientes').deleteOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    await db.collection('citas').deleteMany({
-      pacienteId: req.params.id
-    });
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrado' });
-  }
-});
-
-// ─── CITAS ───────────────────────────────────────────────────────────────────
-
-app.get('/api/citas', async (req, res) => {
-  try {
-    const lista = await db.collection('citas').find().toArray();
-
-    res.json(lista.map(c => ({
-      ...c,
-      id: c._id.toString()
-    })));
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/citas', async (req, res) => {
-  try {
-    const result = await db.collection('citas').insertOne({
-      ...req.body,
-      estado: req.body.estado || 'pendiente',
-      aviso_dentista_enviado: false,
-      aviso_paciente_enviado: false,
-      paciente_llego: false,
-      creado: new Date()
-    });
-
-    const nueva = await db.collection('citas').findOne({
-      _id: result.insertedId
-    });
-
-    res.json({
-      ...nueva,
-      id: nueva._id.toString()
-    });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.put('/api/citas/:id', async (req, res) => {
-  try {
-    await db.collection('citas').updateOne(
-      { _id: new ObjectId(req.params.id) },
-      { $set: req.body }
-    );
-
-    const upd = await db.collection('citas').findOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({
-      ...upd,
-      id: upd._id.toString()
-    });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrada' });
-  }
-});
-
-app.delete('/api/citas/:id', async (req, res) => {
-  try {
-    await db.collection('citas').deleteOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrada' });
-  }
-});
-
-// ─── TRATAMIENTOS ────────────────────────────────────────────────────────────
-
-app.get('/api/tratamientos/:pacienteId', async (req, res) => {
-  try {
-    const lista = await db.collection('tratamientos').find({
-      pacienteId: req.params.pacienteId
-    }).toArray();
-
-    res.json(lista.map(t => ({
-      ...t,
-      id: t._id.toString()
-    })));
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/tratamientos', async (req, res) => {
-  try {
-    const result = await db.collection('tratamientos').insertOne({
-      ...req.body,
-      creado: new Date()
-    });
-
-    const nuevo = await db.collection('tratamientos').findOne({
-      _id: result.insertedId
-    });
-
-    res.json({
-      ...nuevo,
-      id: nuevo._id.toString()
-    });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.put('/api/tratamientos/:id', async (req, res) => {
-  try {
-    await db.collection('tratamientos').updateOne(
-      { _id: new ObjectId(req.params.id) },
-      { $set: req.body }
-    );
-
-    const upd = await db.collection('tratamientos').findOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({
-      ...upd,
-      id: upd._id.toString()
-    });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrado' });
-  }
-});
-
-app.delete('/api/tratamientos/:id', async (req, res) => {
-  try {
-    await db.collection('tratamientos').deleteOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrado' });
-  }
-});
-
-// ─── RADIOGRAFÍAS ────────────────────────────────────────────────────────────
-
-app.get('/api/radiografias/:pacienteId', async (req, res) => {
-  try {
-    const lista = await db.collection('radiografias').find({
-      pacienteId: req.params.pacienteId
-    }).toArray();
-
-    res.json(lista.map(r => ({
-      ...r,
-      id: r._id.toString()
-    })));
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/radiografias', async (req, res) => {
-  try {
-    const result = await db.collection('radiografias').insertOne({
-      ...req.body,
-      subido: new Date()
-    });
-
-    const nuevo = await db.collection('radiografias').findOne({
-      _id: result.insertedId
-    });
-
-    res.json({
-      ...nuevo,
-      id: nuevo._id.toString()
-    });
-
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.delete('/api/radiografias/:id', async (req, res) => {
-  try {
-    await db.collection('radiografias').deleteOne({
-      _id: new ObjectId(req.params.id)
-    });
-
-    res.json({ ok: true });
-
-  } catch (e) {
-    res.status(404).json({ error: 'No encontrado' });
-  }
-});
-
-// ─── NOTIFICACIONES MANUALES ─────────────────────────────────────────────────
-
-app.post('/api/notificar/:citaId', async (req, res) => {
-  try {
-    const cita = await db.collection('citas').findOne({
-      _id: new ObjectId(req.params.citaId)
-    });
-
-    if (!cita) {
-      return res.status(404).json({ error: 'No encontrada' });
-    }
-
-    const paciente = await db.collection('pacientes').findOne({
-      _id: new ObjectId(cita.pacienteId)
-    });
-
-    const dentista = await db.collection('dentistas').findOne({
-      _id: new ObjectId(cita.dentistaId)
-    });
-
-    const cfg = await db.collection('config').findOne({
-      _id: 'principal'
-    });
-
-    const tipo = req.body.tipo || 'llegada';
-    const resultados = [];
-
-    if (
-      tipo === 'llegada' &&
-      dentista?.telefono &&
-      dentista?.callmebot_apikey
-    ) {
-      const msg = (cfg?.msg_llegada ||
-        '✅ *{paciente}* llegó para la cita de las {hora}')
-        .replace('{paciente}', paciente?.nombre || 'Paciente')
-        .replace('{hora}', cita.hora)
-        .replace('{dentista}', dentista.nombre);
-
-      const r = await enviarWA(
-        dentista.telefono,
-        dentista.callmebot_apikey,
-        msg
+    // Notificar si ganó premio
+    if (premioGanado) {
+      const cliente = await db.collection('clientes').findOne(
+        { _id: new ObjectId(req.params.id) }
       );
-
-      resultados.push({
-        destino: 'dentista',
-        ...r
-      });
-
-      await db.collection('citas').updateOne(
-        { _id: cita._id },
-        { $set: { paciente_llego: true } }
-      );
-    }
-
-    if (
-      tipo === 'recordatorio_dentista' &&
-      dentista?.telefono &&
-      dentista?.callmebot_apikey
-    ) {
-      const msg = (cfg?.msg_dentista ||
-        '📅 Cita con *{paciente}* a las *{hora}*')
-        .replace('{paciente}', paciente?.nombre || 'Paciente')
-        .replace('{hora}', cita.hora)
-        .replace('{fecha}', cita.fecha)
-        .replace('{minutos}', 'Manual')
-        .replace('{dentista}', dentista.nombre);
-
-      const r = await enviarWA(
-        dentista.telefono,
-        dentista.callmebot_apikey,
-        msg
-      );
-
-      resultados.push({
-        destino: 'dentista',
-        ...r
-      });
-    }
-
-    if (tipo === 'recordatorio_paciente' && paciente?.telefono) {
-      const msg = (cfg?.msg_paciente ||
-        'Hola {nombre}, tu cita es hoy a las {hora}')
-        .replace('{nombre}', paciente.nombre)
-        .replace('{dentista}', dentista?.nombre || 'tu dentista')
-        .replace('{fecha}', cita.fecha)
-        .replace('{hora}', cita.hora);
-
-      const apikey = cfg?.paciente_apikey || dentista?.callmebot_apikey;
-
-      if (apikey) {
-        const r = await enviarWA(
-          paciente.telefono,
-          apikey,
-          msg
+      if (cliente?.telefono) {
+        enviarWhatsapp(
+          cliente.telefono,
+          `🎉 ¡Felicidades ${cliente.nombre}! Completaste tu tarjeta en VillanosBarber. ¡Tienes un corte GRATIS esperándote! Muestra este mensaje al llegar. 💈`
         );
-
-        resultados.push({
-          destino: 'paciente',
-          ...r
-        });
-
-      } else {
-        resultados.push({
-          destino: 'paciente_manual',
-          ok: true,
-          link: linkWA(paciente.telefono, msg),
-          mensaje: msg
-        });
       }
     }
 
     res.json({
       ok: true,
-      resultados
+      sellos: sellosActuales,
+      premioGanado,
+      premiosNuevos,
+      tarjetaUrl: `${BASE_URL}/tarjeta/${req.params.id}`
     });
-
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Error al agregar sellos' });
   }
 });
 
-// ─── LINK WHATSAPP ────────────────────────────────────────────────────────────
-
-app.get('/api/wa-link/:citaId', async (req, res) => {
+app.post('/api/clientes/:id/sellos/canjear', authMiddleware, async (req, res) => {
   try {
-    const cita = await db.collection('citas').findOne({
-      _id: new ObjectId(req.params.citaId)
-    });
+    const { nota = '' } = req.body || {};
+    const tarjeta = await db.collection('sellos').findOne({ clienteId: req.params.id });
+    if (!tarjeta || tarjeta.premiosGanados < 1)
+      return res.status(400).json({ error: 'No hay premios pendientes' });
 
-    if (!cita) {
-      return res.status(404).json({ error: 'No encontrada' });
-    }
+    const evento = {
+      fecha: new Date(),
+      tipo: 'canje',
+      cantidad: 0,
+      nota: nota || 'Premio canjeado',
+      sellosResultantes: tarjeta.sellos
+    };
 
-    const paciente = await db.collection('pacientes').findOne({
-      _id: new ObjectId(cita.pacienteId)
-    });
-
-    const dentista = await db.collection('dentistas').findOne({
-      _id: new ObjectId(cita.dentistaId)
-    });
-
-    const cfg = await db.collection('config').findOne({
-      _id: 'principal'
-    });
-
-    if (!paciente?.telefono) {
-      return res.status(400).json({ error: 'Sin teléfono' });
-    }
-
-    const msg = (cfg?.msg_paciente ||
-      'Hola {nombre}, tu cita es hoy a las {hora}')
-      .replace('{nombre}', paciente.nombre)
-      .replace('{dentista}', dentista?.nombre || 'tu dentista')
-      .replace('{fecha}', cita.fecha)
-      .replace('{hora}', cita.hora);
-
-    res.json({
-      link: linkWA(paciente.telefono, msg),
-      mensaje: msg
-    });
-
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    await db.collection('sellos').updateOne(
+      { clienteId: req.params.id },
+      {
+        $inc:  { premiosGanados: -1 },
+        $push: { historial: evento },
+        $set:  { actualizadoEn: new Date() }
+      }
+    );
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: 'Error al canjear' });
   }
 });
 
-// ─── EXPORTAR CSV ────────────────────────────────────────────────────────────
+// ── Tarjeta pública (sin auth) — para compartir por WhatsApp ──
+app.get('/tarjeta/:clienteId', async (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'tarjeta.html'));
+});
 
-app.get('/api/export', async (req, res) => {
+app.get('/api/tarjeta-publica/:clienteId', async (req, res) => {
   try {
-    const citas = await db.collection('citas').find().toArray();
-    const pacientes = await db.collection('pacientes').find().toArray();
-    const dentistas = await db.collection('dentistas').find().toArray();
+    const cliente = await db.collection('clientes').findOne(
+      { _id: new ObjectId(req.params.clienteId) }
+    );
+    if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado' });
 
-    let csv = 'Fecha,Hora,Paciente,Dentista,Estado,Llegó,Notas\n';
-
-    citas.forEach(c => {
-      const pac = pacientes.find(
-        p => p._id.toString() === c.pacienteId
-      );
-
-      const den = dentistas.find(
-        d => d._id.toString() === c.dentistaId
-      );
-
-      csv += `"${c.fecha}","${c.hora}","${pac?.nombre || '?'}","${den?.nombre || '?'}","${c.estado}","${c.paciente_llego ? 'Sí' : 'No'}","${(c.notas || '').replace(/"/g, "'")}"\n`;
-    });
-
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      'attachment; filename="clinica.csv"'
+    const tarjeta = await db.collection('sellos').findOne(
+      { clienteId: req.params.clienteId }
     );
 
-    res.send('\uFEFF' + csv);
-
+    res.json({
+      nombre: cliente.nombre,
+      sellos: tarjeta?.sellos || 0,
+      premiosGanados: tarjeta?.premiosGanados || 0,
+      sellosParaPremio: SELLOS_PARA_PREMIO,
+      negocioNombre: 'VillanosBarber'
+    });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Error' });
   }
 });
 
-// ─── VERIFICAR ARCHIVOS DE DENTIZAC ──────────────────────────────────────────
-
-app.get('/api/health', (req, res) => {
-  res.json({
-    ok: true,
-    proyecto: 'Dentizac - Clínica Dental',
-    publicDir: PUBLIC_DIR,
-    indexExiste: require('fs').existsSync(
-      path.join(PUBLIC_DIR, 'index.html')
-    )
-  });
+// ── Citas (Agenda) ───────────────────────────────────────────
+app.get('/api/citas', authMiddleware, async (req, res) => {
+  const { fecha, barberoId } = req.query;
+  const filtro = {};
+  if (fecha) filtro.fecha = fecha;
+  if (barberoId) filtro.barberoId = barberoId;
+  const lista = await db.collection('citas').find(filtro).sort({ hora: 1 }).toArray();
+  res.json(lista.map(c => ({ ...c, id: c._id.toString() })));
 });
 
-// ─── ARRANQUE ─────────────────────────────────────────────────────────────────
+app.post('/api/citas', authMiddleware, async (req, res) => {
+  const { clienteId, clienteNombre, barberoId, fecha, hora, servicio, notas } = req.body || {};
+  if (!fecha || !hora) return res.status(400).json({ error: 'Fecha y hora requeridas' });
+  const doc = {
+    clienteId: clienteId || null,
+    clienteNombre: clienteNombre || 'Sin nombre',
+    barberoId: barberoId || null,
+    fecha, hora,
+    servicio: servicio || '',
+    notas: notas || '',
+    estado: 'pendiente',
+    avisoBarberoEnviado: false,
+    creadaEn: new Date()
+  };
+  const r = await db.collection('citas').insertOne(doc);
+  res.json({ ok: true, id: r.insertedId.toString() });
+});
 
-const PORT = process.env.PORT || 3000;
+app.put('/api/citas/:id', authMiddleware, async (req, res) => {
+  // Protegemos avisoBarberoEnviado si ya fue enviado
+  const cita = await db.collection('citas').findOne({ _id: new ObjectId(req.params.id) });
+  const { avisoBarberoEnviado: _ignorar, ...datos } = req.body || {};
+  // Solo resetear el aviso si cambió la hora/fecha
+  const necesitaReset =
+    (datos.hora && datos.hora !== cita?.hora) ||
+    (datos.fecha && datos.fecha !== cita?.fecha);
+  if (necesitaReset) datos.avisoBarberoEnviado = false;
+  await db.collection('citas').updateOne(
+    { _id: new ObjectId(req.params.id) }, { $set: datos }
+  );
+  res.json({ ok: true });
+});
 
-conectarDB().then(() => {
-  app.listen(PORT, () => {
-    console.log('\n' + '═'.repeat(50));
-    console.log('  ✅ DENTIZAC - CLÍNICA DENTAL');
-    console.log(`  🌐 http://localhost:${PORT}`);
-    console.log(`  📂 Archivos: ${PUBLIC_DIR}`);
-    console.log('  🗄️ MongoDB Atlas');
-    console.log('  📱 WhatsApp: CallMeBot');
-    console.log('  ⏰ Scheduler activo (UTC-6 México)');
-    console.log('═'.repeat(50) + '\n');
+app.delete('/api/citas/:id', authMiddleware, async (req, res) => {
+  await db.collection('citas').deleteOne({ _id: new ObjectId(req.params.id) });
+  res.json({ ok: true });
+});
+
+app.patch('/api/citas/:id/estado', authMiddleware, async (req, res) => {
+  const { estado } = req.body || {};
+  await db.collection('citas').updateOne(
+    { _id: new ObjectId(req.params.id) },
+    { $set: { estado } }
+  );
+  res.json({ ok: true });
+});
+
+// ── Marcar llegada (walk-in o desde cita) y agregar sello ────
+app.post('/api/citas/:id/llegada', authMiddleware, async (req, res) => {
+  try {
+    const cita = await db.collection('citas').findOne({ _id: new ObjectId(req.params.id) });
+    if (!cita) return res.status(404).json({ error: 'Cita no encontrada' });
+
+    await db.collection('citas').updateOne(
+      { _id: new ObjectId(req.params.id) },
+      { $set: { estado: 'atendido', llegadaEn: new Date() } }
+    );
+
+    // Agregar sello automáticamente si hay clienteId
+    let sellosInfo = null;
+    if (cita.clienteId) {
+      const fakeReq = { params: { id: cita.clienteId }, body: { cantidad: 1, barberoId: cita.barberoId, nota: 'Visita: ' + cita.fecha } };
+      let tarjeta = await db.collection('sellos').findOne({ clienteId: cita.clienteId });
+      if (!tarjeta) {
+        await db.collection('sellos').insertOne({ clienteId: cita.clienteId, sellos: 0, premiosGanados: 0, historial: [], actualizadoEn: new Date() });
+        tarjeta = await db.collection('sellos').findOne({ clienteId: cita.clienteId });
+      }
+      let sellosActuales = tarjeta.sellos + 1;
+      let premioGanado = false;
+      let premiosNuevos = 0;
+      while (sellosActuales >= SELLOS_PARA_PREMIO) {
+        sellosActuales -= SELLOS_PARA_PREMIO;
+        premiosNuevos++;
+        premioGanado = true;
+      }
+      await db.collection('sellos').updateOne(
+        { clienteId: cita.clienteId },
+        { $set: { sellos: sellosActuales, actualizadoEn: new Date() }, $inc: { premiosGanados: premiosNuevos }, $push: { historial: { fecha: new Date(), tipo: 'sello', cantidad: 1, barberoId: cita.barberoId, nota: 'Auto: llegada ' + cita.fecha, sellosResultantes: sellosActuales } } }
+      );
+      sellosInfo = { sellos: sellosActuales, premioGanado, tarjetaUrl: `${BASE_URL}/tarjeta/${cita.clienteId}` };
+      if (premioGanado) {
+        const cliente = await db.collection('clientes').findOne({ _id: new ObjectId(cita.clienteId) });
+        if (cliente?.telefono) enviarWhatsapp(cliente.telefono, `🎉 ¡Felicidades ${cliente.nombre}! Completaste tu tarjeta en VillanosBarber. ¡Tienes un corte GRATIS! 💈`);
+      }
+    }
+    res.json({ ok: true, sellosInfo });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Error' });
+  }
+});
+
+// ── Scheduler — avisos 30 min antes ─────────────────────────
+setInterval(async () => {
+  if (!db) return;
+  try {
+    const ahora = ahoraEnMexico();
+    const hoy   = ahora.toISOString().slice(0, 10);
+    const minutos = ahora.getHours() * 60 + ahora.getMinutes();
+    const objetivo = minutos + 30;
+    const hhMM = `${String(Math.floor(objetivo / 60)).padStart(2,'0')}:${String(objetivo % 60).padStart(2,'0')}`;
+
+    const citas = await db.collection('citas').find({
+      fecha: hoy,
+      hora:  hhMM,
+      estado: { $nin: ['cancelado', 'atendido'] },
+      avisoBarberoEnviado: { $ne: true }
+    }).toArray();
+
+    for (const cita of citas) {
+      if (cita.barberoId) {
+        const barbero = await db.collection('barberos').findOne({ _id: new ObjectId(cita.barberoId) });
+        if (barbero?.telefono) {
+          enviarWhatsapp(barbero.telefono,
+            `✂️ VillanosBarber: tienes cita con ${cita.clienteNombre} a las ${cita.hora}. ¡En 30 min!`
+          );
+        }
+      }
+      await db.collection('citas').updateOne(
+        { _id: cita._id },
+        { $set: { avisoBarberoEnviado: true } }
+      );
+    }
+  } catch (e) { /* silent */ }
+}, 60 * 1000);
+
+// ── Google Wallet — pass genérico (JWT no firmado criptográf.) ─
+// Para producción real se necesita cuenta de Google Pay & Wallet Console
+// Esta implementación crea un "loyalty pass" usando la Passes API JWT
+app.get('/api/wallet-pass/:clienteId', authMiddleware, async (req, res) => {
+  try {
+    const cliente = await db.collection('clientes').findOne(
+      { _id: new ObjectId(req.params.clienteId) }
+    );
+    if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado' });
+
+    const tarjeta = await db.collection('sellos').findOne({ clienteId: req.params.clienteId });
+    const sellos  = tarjeta?.sellos || 0;
+
+    // URL de la tarjeta web (funcional ahora mismo)
+    const tarjetaUrl = `${BASE_URL}/tarjeta/${req.params.clienteId}`;
+
+    // Google Wallet "Save to Google Wallet" link
+    // Requiere configuración en Google Pay & Wallet Console para ser real
+    // Por ahora generamos la URL de la tarjeta web + WhatsApp
+    const wa = `https://wa.me/${(cliente.telefono||'').replace(/\D/g,'')}?text=` +
+      encodeURIComponent(`💈 Tu tarjeta VillanosBarber:\n${tarjetaUrl}\n\nSellos: ${sellos}/${SELLOS_PARA_PREMIO}`);
+
+    res.json({
+      ok: true,
+      tarjetaUrl,
+      whatsappUrl: wa,
+      sellos,
+      sellosParaPremio: SELLOS_PARA_PREMIO
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Error generando pase' });
+  }
+});
+
+// ── Estadísticas básicas ─────────────────────────────────────
+app.get('/api/stats', authMiddleware, async (_req, res) => {
+  const ahora = ahoraEnMexico();
+  const hoy   = ahora.toISOString().slice(0, 10);
+  const [clientes, citasHoy, barberos, premiosPendientes] = await Promise.all([
+    db.collection('clientes').countDocuments(),
+    db.collection('citas').countDocuments({ fecha: hoy }),
+    db.collection('barberos').countDocuments(),
+    db.collection('sellos').aggregate([
+      { $group: { _id: null, total: { $sum: '$premiosGanados' } } }
+    ]).toArray()
+  ]);
+  res.json({
+    clientes,
+    citasHoy,
+    barberos,
+    premiosPendientes: premiosPendientes[0]?.total || 0
   });
 });

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f0f0f">
+<title>VillanosBarber — Tu tarjeta</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f0f0f;--bg2:#1a1a1a;--borde:#2e2e2e;
+  --acento:#d4a853;--texto:#f0f0f0;--texto2:#9a9a9a;
+  --verde:#22c55e;
+}
+body{
+  background:var(--bg);color:var(--texto);
+  font-family:'Segoe UI',system-ui,sans-serif;
+  min-height:100vh;display:flex;align-items:center;
+  justify-content:center;padding:20px;
+}
+.tarjeta-wrapper{width:100%;max-width:360px}
+.tarjeta-card{
+  background:linear-gradient(145deg,#1a1208,#0f0f0f);
+  border:1px solid var(--acento);border-radius:20px;
+  padding:28px 24px;box-shadow:0 0 40px rgba(212,168,83,.2);
+}
+.tarjeta-header{text-align:center;margin-bottom:24px}
+.tarjeta-logo{font-size:48px;display:block;margin-bottom:4px}
+.tarjeta-negocio{
+  font-size:22px;font-weight:800;
+  background:linear-gradient(135deg,var(--acento),#f0d080);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  background-clip:text;
+}
+.tarjeta-cliente{color:var(--texto2);font-size:14px;margin-top:4px}
+.tarjeta-cliente strong{color:var(--texto);font-size:18px;display:block;margin-top:2px}
+.sellos-grid{
+  display:grid;grid-template-columns:repeat(5,1fr);
+  gap:10px;margin:20px 0;
+}
+.sello{
+  aspect-ratio:1;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:24px;border:2px solid var(--borde);
+  background:#1a1a1a;transition:all .2s;
+}
+.sello.activo{
+  border-color:var(--acento);
+  background:rgba(212,168,83,.15);
+  box-shadow:0 0 10px rgba(212,168,83,.3);
+}
+.sello.pendiente{font-size:16px;color:var(--borde)}
+.progreso-info{text-align:center;margin-bottom:16px}
+.progreso-num{font-size:36px;font-weight:800;color:var(--acento)}
+.progreso-label{font-size:13px;color:var(--texto2);margin-top:2px}
+.barra-progreso-wrap{
+  background:#2e2e2e;border-radius:20px;height:10px;margin:16px 0;
+}
+.barra-progreso{
+  background:linear-gradient(90deg,var(--acento),#f0d080);
+  height:100%;border-radius:20px;transition:width .4s ease;
+}
+.premio-banner{
+  background:rgba(212,168,83,.12);border:1px solid var(--acento);
+  border-radius:12px;padding:14px;text-align:center;
+  color:var(--acento);font-weight:700;font-size:15px;
+  margin-top:12px;animation:glow 2s infinite;
+}
+@keyframes glow{
+  0%,100%{box-shadow:0 0 10px rgba(212,168,83,.3)}
+  50%{box-shadow:0 0 24px rgba(212,168,83,.6)}
+}
+.tarjeta-footer{
+  margin-top:20px;border-top:1px solid var(--borde);
+  padding-top:14px;text-align:center;
+  font-size:12px;color:var(--texto2);
+}
+.error-msg{text-align:center;color:var(--texto2);padding:40px 0;font-size:14px}
+</style>
+</head>
+<body>
+<div class="tarjeta-wrapper">
+  <div id="contenido">
+    <div class="tarjeta-card">
+      <div class="tarjeta-header">
+        <span class="tarjeta-logo">💈</span>
+        <div class="tarjeta-negocio">Cargando…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(async function() {
+  var id = location.pathname.split('/').pop();
+  if (!id || id === 'tarjeta') {
+    document.getElementById('contenido').innerHTML =
+      '<div class="tarjeta-card"><p class="error-msg">Tarjeta no encontrada.</p></div>';
+    return;
+  }
+  try {
+    var data = await fetch('/api/tarjeta-publica/' + id).then(r => r.json());
+    var sellos = data.sellos || 0;
+    var max    = data.sellosParaPremio || 10;
+    var pct    = Math.min(100, Math.round(sellos / max * 100));
+    var premios = data.premiosGanados || 0;
+
+    var sellosHTML = '';
+    for (var i = 0; i < max; i++) {
+      if (i < sellos) {
+        sellosHTML += '<div class="sello activo">💈</div>';
+      } else {
+        sellosHTML += '<div class="sello pendiente">○</div>';
+      }
+    }
+
+    var premioHTML = '';
+    if (premios > 0) {
+      premioHTML = '<div class="premio-banner">🎉 ¡Tienes ' + premios + ' corte' +
+        (premios > 1 ? 's' : '') + ' GRATIS pendiente' + (premios > 1 ? 's' : '') + '! Muéstralo al llegar.</div>';
+    }
+
+    document.getElementById('contenido').innerHTML = `
+      <div class="tarjeta-card">
+        <div class="tarjeta-header">
+          <span class="tarjeta-logo">💈</span>
+          <div class="tarjeta-negocio">${data.negocioNombre || 'VillanosBarber'}</div>
+          <div class="tarjeta-cliente">
+            Tarjeta de lealtad de<br>
+            <strong>${data.nombre}</strong>
+          </div>
+        </div>
+
+        <div class="sellos-grid">${sellosHTML}</div>
+
+        <div class="barra-progreso-wrap">
+          <div class="barra-progreso" style="width:${pct}%"></div>
+        </div>
+
+        <div class="progreso-info">
+          <div class="progreso-num">${sellos} / ${max}</div>
+          <div class="progreso-label">sellos acumulados • ${max - sellos} para tu próximo premio</div>
+        </div>
+
+        ${premioHTML}
+
+        <div class="tarjeta-footer">
+          Acumula ${max} sellos y obtén un corte GRATIS 🎁<br>
+          1 sello por cada visita
+        </div>
+      </div>`;
+  } catch(e) {
+    document.getElementById('contenido').innerHTML =
+      '<div class="tarjeta-card"><p class="error-msg">Error cargando la tarjeta. Intenta de nuevo.</p></div>';
+  }
+})();
+</script>
+</body>
+</html>
