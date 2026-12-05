@@ -1,4 +1,3 @@
-
 var BASE_URL    = '';           // misma origin
 var SESION_KEY  = 'vb_sesion';
 var TOKEN_KEY   = 'vb_token';
@@ -10,6 +9,13 @@ var clientesList  = [];
 var citasHoy      = [];
 var fechaAgenda   = '';
 var barberoFiltro = '';
+
+// Vista actual de agenda: 'dia' o 'mes'
+var vistaAgenda = 'mes';
+
+// Cache de citas del mes para el calendario
+var citasMes = {};
+var mesCalendario = { year: 0, month: 0 };
 
 
 function borrarSesion() {
@@ -116,7 +122,10 @@ async function iniciarApp() {
     cargarBarberos(),
     cargarClientes()
   ]);
-  await cargarAgenda();
+
+  // Mostrar calendario por defecto
+  vistaAgenda = 'mes';
+  await cargarMesCalendario();
   mostrarPantalla('agenda');
 }
 
@@ -393,7 +402,244 @@ function compartirTarjeta(clienteId, telefono) {
   }
 }
 
-// ── Agenda ───────────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════
+// ── CALENDARIO MENSUAL ───────────────────────────────────────
+// ════════════════════════════════════════════════════════════
+
+var MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
+             'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+var DIAS  = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+
+async function cargarMesCalendario(year, month) {
+  var hoy = new Date();
+  if (year === undefined)  year  = hoy.getFullYear();
+  if (month === undefined) month = hoy.getMonth(); // 0-11
+
+  mesCalendario = { year, month };
+
+  // Pedir citas del mes completo al backend
+  // Formato: YYYY-MM-01 a YYYY-MM-last
+  var primerDia = new Date(year, month, 1);
+  var ultimoDia = new Date(year, month + 1, 0);
+  var desde = primerDia.toISOString().slice(0,10);
+  var hasta  = ultimoDia.toISOString().slice(0,10);
+
+  try {
+    // Intentar obtener citas del mes. Si el endpoint no existe,
+    // hacemos varias llamadas (una por semana) como fallback
+    var citas = [];
+    try {
+      citas = await api('/api/citas?desde=' + desde + '&hasta=' + hasta);
+    } catch(e) {
+      // Fallback: cargar día a día para el mes actual
+      citas = await cargarCitasMesFallback(year, month);
+    }
+
+    // Indexar por fecha
+    citasMes = {};
+    citas.forEach(c => {
+      var f = c.fecha ? c.fecha.slice(0,10) : '';
+      if (!f) return;
+      if (!citasMes[f]) citasMes[f] = [];
+      citasMes[f].push(c);
+    });
+  } catch(e) {
+    citasMes = {};
+  }
+
+  renderizarCalendario();
+}
+
+// Fallback: si el backend no soporta rango, carga semana actual
+async function cargarCitasMesFallback(year, month) {
+  // Cargar solo la semana actual para no saturar
+  var hoy = new Date();
+  try {
+    return await api('/api/citas?fecha=' + hoy.toISOString().slice(0,10));
+  } catch(e) {
+    return [];
+  }
+}
+
+function renderizarCalendario() {
+  var contenedor = document.getElementById('columnas-agenda');
+  if (!contenedor) return;
+
+  var { year, month } = mesCalendario;
+  var hoy = new Date();
+  var esHoy = (d) => d === hoy.toISOString().slice(0,10);
+
+  // Calcular días del mes
+  var primerDia  = new Date(year, month, 1).getDay(); // 0=dom
+  var diasMes    = new Date(year, month + 1, 0).getDate();
+
+  // Actualizar título
+  var tituloEl = document.getElementById('titulo-mes-cal');
+  if (tituloEl) tituloEl.textContent = MESES[month] + ' ' + year;
+
+  // Actualizar el input de fecha con el 1ro del mes
+  var fechaPrimero = year + '-' + String(month+1).padStart(2,'0') + '-01';
+  var inp = document.getElementById('inp-fecha-agenda');
+  if (inp && vistaAgenda === 'mes') inp.value = fechaPrimero;
+
+  var html = `
+    <div class="cal-mes">
+      <!-- Cabecera días de semana -->
+      <div class="cal-semana-headers">
+        ${DIAS.map(d => `<div class="cal-dia-header">${d}</div>`).join('')}
+      </div>
+      <!-- Días del mes -->
+      <div class="cal-grid">
+  `;
+
+  // Espacios vacíos antes del primer día
+  for (var i = 0; i < primerDia; i++) {
+    html += '<div class="cal-celda vacia"></div>';
+  }
+
+  // Días
+  for (var dia = 1; dia <= diasMes; dia++) {
+    var fechaStr = year + '-' + String(month+1).padStart(2,'0') + '-' + String(dia).padStart(2,'0');
+    var citas    = citasMes[fechaStr] || [];
+    var count    = citas.length;
+    var esHoyDia = esHoy(fechaStr);
+    var esFecha  = fechaStr === fechaAgenda;
+
+    var clases = 'cal-celda';
+    if (esHoyDia)  clases += ' hoy';
+    if (esFecha && vistaAgenda === 'dia')   clases += ' seleccionado';
+
+    // Badge de citas
+    var badgeHTML = '';
+    if (count > 0) {
+      var badgeClase = count >= 5 ? 'badge-alto' : count >= 3 ? 'badge-medio' : 'badge-bajo';
+      badgeHTML = `<span class="cal-badge ${badgeClase}">${count}</span>`;
+    }
+
+    // Puntos de colores por barbero
+    var puntosHTML = '';
+    if (count > 0 && barberosList.length > 0) {
+      var barbsConCitas = [...new Set(citas.map(c => c.barberoId))].slice(0,3);
+      puntosHTML = '<div class="cal-puntos">' +
+        barbsConCitas.map(bid => {
+          var b = barberosList.find(x => x.id === bid);
+          return `<span class="cal-punto" style="background:${b ? b.color||'#d4a853' : '#d4a853'}"></span>`;
+        }).join('') +
+      '</div>';
+    }
+
+    html += `
+      <div class="${clases}" onclick="seleccionarDiaCalendario('${fechaStr}')">
+        <span class="cal-num">${dia}</span>
+        ${badgeHTML}
+        ${puntosHTML}
+      </div>`;
+  }
+
+  html += `
+      </div><!-- /cal-grid -->
+    </div><!-- /cal-mes -->
+  `;
+
+  contenedor.innerHTML = html;
+}
+
+async function seleccionarDiaCalendario(fecha) {
+  fechaAgenda = fecha;
+  document.getElementById('inp-fecha-agenda').value = fecha;
+
+  // Cambiar a vista de día para ese día
+  vistaAgenda = 'dia';
+
+  // Si ya tenemos las citas del día en cache, usar esas
+  var citasDelDia = citasMes[fecha];
+  if (citasDelDia !== undefined) {
+    citasHoy = citasDelDia;
+    renderizarVistaDia(fecha);
+  } else {
+    // Cargar del servidor
+    await cargarAgenda();
+  }
+}
+
+function renderizarVistaDia(fecha) {
+  var contenedor = document.getElementById('columnas-agenda');
+  if (!contenedor) return;
+
+  // Parsear fecha para mostrar bonito
+  var [y, m, d] = fecha.split('-');
+  var fechaObj  = new Date(parseInt(y), parseInt(m)-1, parseInt(d));
+  var diasNombres = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+  var nombreDia   = diasNombres[fechaObj.getDay()];
+  var nombreMes   = MESES[fechaObj.getMonth()];
+  var fechaBonita = `${nombreDia} ${parseInt(d)} de ${nombreMes}`;
+
+  // Botón de volver al mes
+  var html = `
+    <div style="width:100%">
+      <div class="dia-header-cal">
+        <button class="btn-volver-mes" onclick="volverAlMes()">← Mes</button>
+        <span class="dia-titulo-cal">${fechaBonita}</span>
+        <button class="btn-accion btn-mini" onclick="nuevaCita('')">+ Cita</button>
+      </div>
+      <div class="columnas-agenda-dia" id="columnas-dia-inner">
+  `;
+
+  var barbs = barberoFiltro
+    ? barberosList.filter(b => b.id === barberoFiltro)
+    : barberosList;
+
+  if (!barbs.length) {
+    html += '<p class="sin-datos">No hay barberos registrados.</p>';
+  } else {
+    barbs.forEach(barb => {
+      var citas = citasHoy.filter(c => c.barberoId === barb.id);
+      html += `<div class="col-barbero" style="border-top:3px solid ${barb.color||'#3b82f6'}">
+        <div class="col-header">
+          <span class="dot-color" style="background:${barb.color||'#3b82f6'}"></span>
+          ${barb.nombre}
+          <button class="btn-mini" onclick="nuevaCita('${barb.id}')">+ Cita</button>
+        </div>`;
+
+      if (!citas.length) {
+        html += '<p class="sin-citas">Sin citas</p>';
+      } else {
+        citas.sort((a,b) => a.hora > b.hora ? 1 : -1).forEach(c => {
+          var estadoClass = 'estado-' + (c.estado || 'pendiente');
+          html += `<div class="tarjeta-cita ${estadoClass}">
+            <div class="cita-hora">${c.hora}</div>
+            <div class="cita-cliente">${c.clienteNombre}</div>
+            <div class="cita-servicio">${c.servicio||''}</div>
+            <div class="cita-acciones">
+              <button onclick="marcarLlegada('${c.id}')" title="Llegó">✅</button>
+              <button onclick="editarCita('${c.id}')" title="Editar">✏️</button>
+              <button onclick="eliminarCita('${c.id}')" title="Cancelar">🗑️</button>
+            </div>
+          </div>`;
+        });
+      }
+      html += '</div>'; // col-barbero
+    });
+  }
+
+  html += `</div></div>`;
+  contenedor.innerHTML = html;
+}
+
+function volverAlMes() {
+  vistaAgenda = 'mes';
+  renderizarCalendario();
+}
+
+function cambiarMes(delta) {
+  var { year, month } = mesCalendario;
+  month += delta;
+  if (month < 0)  { month = 11; year--; }
+  if (month > 11) { month = 0;  year++; }
+  cargarMesCalendario(year, month);
+}
+
+// ── Agenda (vista día original) ──────────────────────────────
 async function cargarAgenda() {
   var fecha = document.getElementById('inp-fecha-agenda').value;
   if (!fecha) return;
@@ -401,55 +647,22 @@ async function cargarAgenda() {
   var url = '/api/citas?fecha=' + fecha;
   if (barberoFiltro) url += '&barberoId=' + barberoFiltro;
   citasHoy = await api(url);
-  renderizarAgenda();
+
+  if (vistaAgenda === 'dia') {
+    renderizarVistaDia(fecha);
+  } else {
+    // Actualizar cache del mes con estos datos
+    citasMes[fecha] = citasHoy;
+    renderizarCalendario();
+  }
 }
 
 function renderizarAgenda() {
-  var contenedor = document.getElementById('columnas-agenda');
-  if (!contenedor) return;
-  contenedor.innerHTML = '';
-
-  var barbs = barberoFiltro
-    ? barberosList.filter(b => b.id === barberoFiltro)
-    : barberosList;
-
-  if (!barbs.length) {
-    contenedor.innerHTML = '<p class="sin-datos">No hay barberos registrados.</p>';
-    return;
+  if (vistaAgenda === 'mes') {
+    renderizarCalendario();
+  } else {
+    renderizarVistaDia(fechaAgenda);
   }
-
-  barbs.forEach(barb => {
-    var citas = citasHoy.filter(c => c.barberoId === barb.id);
-    var col = document.createElement('div');
-    col.className = 'col-barbero';
-    col.style.borderTop = '3px solid ' + (barb.color || '#3b82f6');
-
-    var html = `<div class="col-header">
-      <span class="dot-color" style="background:${barb.color||'#3b82f6'}"></span>
-      ${barb.nombre}
-      <button class="btn-mini" onclick="nuevaCita('${barb.id}')">+ Cita</button>
-    </div>`;
-
-    if (!citas.length) {
-      html += '<p class="sin-citas">Sin citas</p>';
-    } else {
-      citas.sort((a,b) => a.hora > b.hora ? 1 : -1).forEach(c => {
-        var estadoClass = 'estado-' + (c.estado || 'pendiente');
-        html += `<div class="tarjeta-cita ${estadoClass}">
-          <div class="cita-hora">${c.hora}</div>
-          <div class="cita-cliente">${c.clienteNombre}</div>
-          <div class="cita-servicio">${c.servicio||''}</div>
-          <div class="cita-acciones">
-            <button onclick="marcarLlegada('${c.id}')" title="Llegó">✅</button>
-            <button onclick="editarCita('${c.id}')" title="Editar">✏️</button>
-            <button onclick="eliminarCita('${c.id}')" title="Cancelar">🗑️</button>
-          </div>
-        </div>`;
-      });
-    }
-    col.innerHTML = html;
-    contenedor.appendChild(col);
-  });
 }
 
 async function guardarCita() {
@@ -473,7 +686,13 @@ async function guardarCita() {
     await api('/api/citas', { method: 'POST', body: JSON.stringify(payload) });
   }
   cerrarModal('modal-cita');
-  await cargarAgenda();
+
+  // Recargar mes para actualizar badges
+  await cargarMesCalendario(mesCalendario.year, mesCalendario.month);
+  if (vistaAgenda === 'dia') {
+    citasHoy = citasMes[fechaAgenda] || await api('/api/citas?fecha=' + fechaAgenda);
+    renderizarVistaDia(fechaAgenda);
+  }
 }
 
 function nuevaCita(barberoId) {
@@ -505,7 +724,9 @@ function editarCita(id) {
 async function eliminarCita(id) {
   if (!confirm('¿Cancelar esta cita?')) return;
   await api('/api/citas/' + id, { method: 'DELETE' });
-  await cargarAgenda();
+  // Recargar mes
+  await cargarMesCalendario(mesCalendario.year, mesCalendario.month);
+  if (vistaAgenda === 'dia') renderizarVistaDia(fechaAgenda);
 }
 
 async function marcarLlegada(id) {
@@ -518,7 +739,11 @@ async function marcarLlegada(id) {
     if (res.sellosInfo.premioGanado) msg += '\n🎉 ¡PREMIO GANADO!';
   }
   alert(msg);
-  await cargarAgenda();
+  await cargarMesCalendario(mesCalendario.year, mesCalendario.month);
+  if (vistaAgenda === 'dia') {
+    citasHoy = citasMes[fechaAgenda] || [];
+    renderizarVistaDia(fechaAgenda);
+  }
 }
 
 // Autocompletar cliente en modal-cita
@@ -563,8 +788,13 @@ function buscarCliente() {
   busquedaTimeout = setTimeout(() => cargarClientes(q), 300);
 }
 
-// ── Cambiar fecha agenda ─────────────────────────────────────
+// ── Cambiar fecha agenda (botones ‹ ›) ───────────────────────
 function cambiarFecha(dias) {
+  if (vistaAgenda === 'mes') {
+    // En vista mes, los botones cambian el mes
+    cambiarMes(dias);
+    return;
+  }
   var d = new Date(fechaAgenda + 'T12:00:00');
   d.setDate(d.getDate() + dias);
   fechaAgenda = d.toISOString().slice(0,10);
@@ -595,11 +825,19 @@ document.addEventListener('DOMContentLoaded', async function() {
   });
 
   // Cambio de fecha agenda
-  document.getElementById('inp-fecha-agenda')?.addEventListener('change', cargarAgenda);
+  document.getElementById('inp-fecha-agenda')?.addEventListener('change', e => {
+    if (vistaAgenda === 'dia') {
+      cargarAgenda();
+    } else {
+      var d = new Date(e.target.value + 'T12:00:00');
+      cargarMesCalendario(d.getFullYear(), d.getMonth());
+    }
+  });
 
   // Filtro barbero agenda
   document.getElementById('sel-barbero-agenda')?.addEventListener('change', e => {
     barberoFiltro = e.target.value;
-    cargarAgenda();
+    if (vistaAgenda === 'dia') cargarAgenda();
+    else renderizarCalendario();
   });
 });

@@ -4,154 +4,492 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0f0f0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>VillanosBarber — Tu tarjeta</title>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#0f0f0f;--bg2:#1a1a1a;--borde:#2e2e2e;
-  --acento:#d4a853;--texto:#f0f0f0;--texto2:#9a9a9a;
+  --bg:#0a0a0a;
+  --oro:#d4a853;
+  --oro2:#f0d080;
+  --oro3:#b8902f;
+  --texto:#f0f0f0;
+  --texto2:#9a9a9a;
   --verde:#22c55e;
+  --card-bg: linear-gradient(145deg, #1c1407 0%, #0f0d08 40%, #1a1208 70%, #0a0804 100%);
 }
-body{
-  background:var(--bg);color:var(--texto);
-  font-family:'Segoe UI',system-ui,sans-serif;
-  min-height:100vh;display:flex;align-items:center;
-  justify-content:center;padding:20px;
+html, body {
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--texto);
+  font-family: 'Segoe UI', system-ui, sans-serif;
 }
-.tarjeta-wrapper{width:100%;max-width:360px}
-.tarjeta-card{
-  background:linear-gradient(145deg,#1a1208,#0f0f0f);
-  border:1px solid var(--acento);border-radius:20px;
-  padding:28px 24px;box-shadow:0 0 40px rgba(212,168,83,.2);
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(212,168,83,0.08) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 100%, rgba(212,168,83,0.05) 0%, transparent 50%),
+    #0a0a0a;
 }
-.tarjeta-header{text-align:center;margin-bottom:24px}
-.tarjeta-logo{font-size:48px;display:block;margin-bottom:4px}
-.tarjeta-negocio{
-  font-size:22px;font-weight:800;
-  background:linear-gradient(135deg,var(--acento),#f0d080);
-  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
-  background-clip:text;
+
+/* ── Wrapper ── */
+.wrapper {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
 }
-.tarjeta-cliente{color:var(--texto2);font-size:14px;margin-top:4px}
-.tarjeta-cliente strong{color:var(--texto);font-size:18px;display:block;margin-top:2px}
-.sellos-grid{
-  display:grid;grid-template-columns:repeat(5,1fr);
-  gap:10px;margin:20px 0;
+
+/* ── TARJETA FÍSICA ── */
+.tarjeta-fisica {
+  width: 100%;
+  /* Proporción estándar de tarjeta: 85.6mm × 54mm ≈ 1.586:1 */
+  aspect-ratio: 1.586;
+  position: relative;
+  border-radius: 18px;
+  background: var(--card-bg);
+  box-shadow:
+    0 0 0 1px rgba(212,168,83,0.5),
+    0 0 0 2px rgba(212,168,83,0.15),
+    0 8px 32px rgba(0,0,0,0.8),
+    0 2px 8px rgba(0,0,0,0.6),
+    inset 0 1px 0 rgba(212,168,83,0.2),
+    inset 0 -1px 0 rgba(0,0,0,0.5);
+  overflow: hidden;
+  /* Textura sutil */
 }
-.sello{
-  aspect-ratio:1;border-radius:50%;
-  display:flex;align-items:center;justify-content:center;
-  font-size:24px;border:2px solid var(--borde);
-  background:#1a1a1a;transition:all .2s;
+
+/* Efecto de brillo en la tarjeta */
+.tarjeta-fisica::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    rgba(212,168,83,0.12) 0%,
+    transparent 40%,
+    transparent 60%,
+    rgba(212,168,83,0.06) 100%
+  );
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
 }
-.sello.activo{
-  border-color:var(--acento);
-  background:rgba(212,168,83,.15);
-  box-shadow:0 0 10px rgba(212,168,83,.3);
+
+/* Banda dorada decorativa arriba */
+.tarjeta-fisica::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--oro), var(--oro2), var(--oro), transparent);
+  z-index: 2;
 }
-.sello.pendiente{font-size:16px;color:var(--borde)}
-.progreso-info{text-align:center;margin-bottom:16px}
-.progreso-num{font-size:36px;font-weight:800;color:var(--acento)}
-.progreso-label{font-size:13px;color:var(--texto2);margin-top:2px}
-.barra-progreso-wrap{
-  background:#2e2e2e;border-radius:20px;height:10px;margin:16px 0;
+
+/* Contenido dentro de la tarjeta */
+.tarjeta-contenido {
+  position: absolute;
+  inset: 0;
+  padding: 14px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  z-index: 3;
 }
-.barra-progreso{
-  background:linear-gradient(90deg,var(--acento),#f0d080);
-  height:100%;border-radius:20px;transition:width .4s ease;
+
+/* Fila superior: logo + nombre */
+.tarjeta-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
 }
-.premio-banner{
-  background:rgba(212,168,83,.12);border:1px solid var(--acento);
-  border-radius:12px;padding:14px;text-align:center;
-  color:var(--acento);font-weight:700;font-size:15px;
-  margin-top:12px;animation:glow 2s infinite;
+
+.tarjeta-marca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-@keyframes glow{
-  0%,100%{box-shadow:0 0 10px rgba(212,168,83,.3)}
-  50%{box-shadow:0 0 24px rgba(212,168,83,.6)}
+
+.tarjeta-icono {
+  font-size: clamp(20px, 5vw, 28px);
+  line-height: 1;
+  filter: drop-shadow(0 0 6px rgba(212,168,83,0.5));
 }
-.tarjeta-footer{
-  margin-top:20px;border-top:1px solid var(--borde);
-  padding-top:14px;text-align:center;
-  font-size:12px;color:var(--texto2);
+
+.tarjeta-nombre-negocio {
+  font-size: clamp(13px, 3.5vw, 18px);
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  line-height: 1.1;
+  background: linear-gradient(135deg, var(--oro) 0%, var(--oro2) 50%, var(--oro) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  text-shadow: none;
+  text-transform: uppercase;
 }
-.error-msg{text-align:center;color:var(--texto2);padding:40px 0;font-size:14px}
+
+.tarjeta-subtitulo {
+  font-size: clamp(7px, 1.8vw, 10px);
+  color: rgba(212,168,83,0.6);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin-top: 1px;
+}
+
+/* Chip decorativo (esquina sup derecha) */
+.tarjeta-chip {
+  width: clamp(28px, 7vw, 36px);
+  height: clamp(20px, 5vw, 26px);
+  background: linear-gradient(135deg, #c8a040, #e8c060, #a06820);
+  border-radius: 4px;
+  position: relative;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+  flex-shrink: 0;
+}
+.tarjeta-chip::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(212,168,83,0.5);
+  border-radius: 2px;
+}
+.tarjeta-chip::after {
+  content: '';
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 1px; height: 70%;
+  background: rgba(212,168,83,0.4);
+  box-shadow: -3px 0 0 rgba(212,168,83,0.3), 3px 0 0 rgba(212,168,83,0.3);
+}
+
+/* Sellos */
+.tarjeta-sellos-zona {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.sellos-grid-fisica {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: clamp(4px, 1.5vw, 8px);
+  width: 100%;
+}
+
+.sello-fisico {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(10px, 2.8vw, 16px);
+  border: 1.5px solid rgba(212,168,83,0.25);
+  background: rgba(255,255,255,0.03);
+  position: relative;
+  transition: all 0.3s;
+}
+
+.sello-fisico.activo {
+  border-color: var(--oro);
+  background: radial-gradient(circle, rgba(212,168,83,0.25) 0%, rgba(212,168,83,0.08) 100%);
+  box-shadow:
+    0 0 8px rgba(212,168,83,0.4),
+    inset 0 1px 0 rgba(212,168,83,0.3);
+}
+
+.sello-fisico.pendiente {
+  color: rgba(212,168,83,0.2);
+  font-size: clamp(8px, 2vw, 12px);
+}
+
+/* Fila inferior: nombre cliente + progreso */
+.tarjeta-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tarjeta-cliente-zona {
+  flex: 1;
+  min-width: 0;
+}
+
+.tarjeta-etiqueta {
+  font-size: clamp(6px, 1.4vw, 8px);
+  color: rgba(212,168,83,0.5);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 1px;
+}
+
+.tarjeta-cliente-nombre {
+  font-size: clamp(10px, 2.8vw, 15px);
+  font-weight: 700;
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.5px;
+}
+
+.tarjeta-progreso-zona {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.tarjeta-contador {
+  font-size: clamp(14px, 4vw, 22px);
+  font-weight: 900;
+  background: linear-gradient(135deg, var(--oro), var(--oro2));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  line-height: 1;
+}
+
+.tarjeta-contador-label {
+  font-size: clamp(5px, 1.3vw, 8px);
+  color: rgba(212,168,83,0.5);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+/* ── Panel inferior (fuera de la tarjeta) ── */
+.panel-info {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Barra de progreso */
+.progreso-wrap {
+  background: rgba(255,255,255,0.06);
+  border-radius: 20px;
+  height: 8px;
+  overflow: hidden;
+  position: relative;
+}
+.progreso-fill {
+  height: 100%;
+  border-radius: 20px;
+  background: linear-gradient(90deg, var(--oro3), var(--oro), var(--oro2));
+  transition: width 0.6s cubic-bezier(.4,0,.2,1);
+  position: relative;
+}
+.progreso-fill::after {
+  content: '';
+  position: absolute;
+  right: 0; top: 0; bottom: 0;
+  width: 20px;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3));
+  border-radius: 0 20px 20px 0;
+}
+
+.progreso-texto {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+.progreso-texto span { color: var(--texto2); }
+.progreso-texto strong { color: var(--oro); }
+
+/* Premio banner */
+.premio-banner {
+  background: linear-gradient(135deg, rgba(212,168,83,0.15), rgba(212,168,83,0.08));
+  border: 1px solid rgba(212,168,83,0.5);
+  border-radius: 14px;
+  padding: 14px 16px;
+  text-align: center;
+  animation: glow-pulse 2.5s ease-in-out infinite;
+}
+.premio-banner-emoji { font-size: 28px; display: block; margin-bottom: 4px; }
+.premio-banner-titulo {
+  font-size: 15px; font-weight: 800;
+  background: linear-gradient(135deg, var(--oro), var(--oro2));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.premio-banner-sub { font-size: 12px; color: var(--texto2); margin-top: 2px; }
+
+@keyframes glow-pulse {
+  0%,100% { box-shadow: 0 0 10px rgba(212,168,83,0.2); }
+  50% { box-shadow: 0 0 24px rgba(212,168,83,0.5), 0 0 48px rgba(212,168,83,0.15); }
+}
+
+/* Info footer */
+.info-footer {
+  text-align: center;
+  font-size: 11px;
+  color: var(--texto2);
+  line-height: 1.6;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+.info-footer strong { color: rgba(212,168,83,0.7); }
+
+/* Error */
+.error-estado {
+  text-align: center;
+  padding: 48px 24px;
+  color: var(--texto2);
+}
+.error-estado .ico { font-size: 48px; display: block; margin-bottom: 12px; }
+
+/* Loading shimmer */
+.shimmer {
+  background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.03) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+@keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
 </style>
 </head>
 <body>
-<div class="tarjeta-wrapper">
-  <div id="contenido">
-    <div class="tarjeta-card">
-      <div class="tarjeta-header">
-        <span class="tarjeta-logo">💈</span>
-        <div class="tarjeta-negocio">Cargando…</div>
-      </div>
-    </div>
-  </div>
+
+<div class="wrapper" id="contenido">
+  <!-- Estado de carga inicial -->
+  <div class="tarjeta-fisica shimmer" style="opacity:0.4"></div>
+  <div style="color:var(--texto2);font-size:13px;text-align:center">Cargando tu tarjeta…</div>
 </div>
 
 <script>
 (async function() {
+  var contenido = document.getElementById('contenido');
+
+  // Obtener ID del cliente de la URL
   var id = location.pathname.split('/').pop();
   if (!id || id === 'tarjeta') {
-    document.getElementById('contenido').innerHTML =
-      '<div class="tarjeta-card"><p class="error-msg">Tarjeta no encontrada.</p></div>';
+    contenido.innerHTML = `
+      <div class="error-estado">
+        <span class="ico">💈</span>
+        <div style="font-size:16px;font-weight:700;color:#f0f0f0;margin-bottom:8px">Tarjeta no encontrada</div>
+        <div>El enlace no es válido.<br>Pide a tu barbero que te mande el enlace correcto.</div>
+      </div>`;
     return;
   }
-  try {
-    var data = await fetch('/api/tarjeta-publica/' + id).then(r => r.json());
-    var sellos = data.sellos || 0;
-    var max    = data.sellosParaPremio || 10;
-    var pct    = Math.min(100, Math.round(sellos / max * 100));
-    var premios = data.premiosGanados || 0;
 
+  try {
+    var data = await fetch('/api/tarjeta-publica/' + id).then(r => {
+      if (!r.ok) throw new Error('not found');
+      return r.json();
+    });
+
+    var sellos  = data.sellos || 0;
+    var max     = data.sellosParaPremio || 10;
+    var premios = data.premiosGanados || 0;
+    var pct     = Math.min(100, Math.round(sellos / max * 100));
+    var nombre  = data.nombre || 'Cliente';
+    var negocio = data.negocioNombre || 'VillanosBarber';
+    var falta   = max - sellos;
+
+    // Generar sellos
     var sellosHTML = '';
     for (var i = 0; i < max; i++) {
       if (i < sellos) {
-        sellosHTML += '<div class="sello activo">💈</div>';
+        sellosHTML += '<div class="sello-fisico activo">💈</div>';
       } else {
-        sellosHTML += '<div class="sello pendiente">○</div>';
+        sellosHTML += '<div class="sello-fisico pendiente">·</div>';
       }
     }
 
+    // Premio banner
     var premioHTML = '';
     if (premios > 0) {
-      premioHTML = '<div class="premio-banner">🎉 ¡Tienes ' + premios + ' corte' +
-        (premios > 1 ? 's' : '') + ' GRATIS pendiente' + (premios > 1 ? 's' : '') + '! Muéstralo al llegar.</div>';
+      premioHTML = `
+        <div class="premio-banner">
+          <span class="premio-banner-emoji">🎉</span>
+          <div class="premio-banner-titulo">¡Tienes ${premios} corte${premios>1?'s':''} GRATIS!</div>
+          <div class="premio-banner-sub">Muéstralo al llegar a la barbería</div>
+        </div>`;
     }
 
-    document.getElementById('contenido').innerHTML = `
-      <div class="tarjeta-card">
-        <div class="tarjeta-header">
-          <span class="tarjeta-logo">💈</span>
-          <div class="tarjeta-negocio">${data.negocioNombre || 'VillanosBarber'}</div>
-          <div class="tarjeta-cliente">
-            Tarjeta de lealtad de<br>
-            <strong>${data.nombre}</strong>
+    // Texto de progreso
+    var progresoTexto = sellos >= max
+      ? '¡Premio listo para canjear!'
+      : (falta === 1 ? '¡Solo te falta 1 sello!' : `Te faltan ${falta} sellos`);
+
+    contenido.innerHTML = `
+      <!-- TARJETA FÍSICA -->
+      <div class="tarjeta-fisica">
+        <div class="tarjeta-contenido">
+
+          <!-- Top: marca + chip -->
+          <div class="tarjeta-top">
+            <div class="tarjeta-marca">
+              <span class="tarjeta-icono">💈</span>
+              <div>
+                <div class="tarjeta-nombre-negocio">${negocio}</div>
+                <div class="tarjeta-subtitulo">Tarjeta de Lealtad</div>
+              </div>
+            </div>
+            <div class="tarjeta-chip"></div>
           </div>
+
+          <!-- Sellos -->
+          <div class="tarjeta-sellos-zona">
+            <div class="sellos-grid-fisica">${sellosHTML}</div>
+          </div>
+
+          <!-- Bottom: nombre + contador -->
+          <div class="tarjeta-bottom">
+            <div class="tarjeta-cliente-zona">
+              <div class="tarjeta-etiqueta">Titular</div>
+              <div class="tarjeta-cliente-nombre">${nombre.toUpperCase()}</div>
+            </div>
+            <div class="tarjeta-progreso-zona">
+              <div class="tarjeta-contador">${sellos}<span style="font-size:0.55em;opacity:0.6">/${max}</span></div>
+              <div class="tarjeta-contador-label">sellos</div>
+            </div>
+          </div>
+
         </div>
+      </div>
 
-        <div class="sellos-grid">${sellosHTML}</div>
+      <!-- PANEL INFO -->
+      <div class="panel-info">
 
-        <div class="barra-progreso-wrap">
-          <div class="barra-progreso" style="width:${pct}%"></div>
-        </div>
-
-        <div class="progreso-info">
-          <div class="progreso-num">${sellos} / ${max}</div>
-          <div class="progreso-label">sellos acumulados • ${max - sellos} para tu próximo premio</div>
+        <!-- Barra de progreso -->
+        <div>
+          <div class="progreso-wrap">
+            <div class="progreso-fill" style="width:${pct}%"></div>
+          </div>
+          <div class="progreso-texto" style="margin-top:6px">
+            <span>${progresoTexto}</span>
+            <strong>${pct}%</strong>
+          </div>
         </div>
 
         ${premioHTML}
 
-        <div class="tarjeta-footer">
-          Acumula ${max} sellos y obtén un corte GRATIS 🎁<br>
-          1 sello por cada visita
+        <!-- Footer info -->
+        <div class="info-footer">
+          <strong>1 sello</strong> por cada visita &nbsp;•&nbsp;
+          <strong>${max} sellos</strong> = corte GRATIS 🎁<br>
+          Acumula y gana con cada corte
         </div>
+
       </div>`;
+
   } catch(e) {
-    document.getElementById('contenido').innerHTML =
-      '<div class="tarjeta-card"><p class="error-msg">Error cargando la tarjeta. Intenta de nuevo.</p></div>';
+    contenido.innerHTML = `
+      <div class="error-estado">
+        <span class="ico">⚠️</span>
+        <div style="font-size:16px;font-weight:700;color:#f0f0f0;margin-bottom:8px">Error al cargar</div>
+        <div>No se pudo cargar tu tarjeta.<br>Intenta de nuevo en unos segundos.</div>
+      </div>`;
   }
 })();
 </script>

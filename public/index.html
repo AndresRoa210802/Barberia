@@ -142,7 +142,7 @@ label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: bloc
 .stat-num { font-size: 32px; font-weight: 800; color: var(--acento); }
 .stat-label { font-size: 12px; color: var(--texto2); margin-top: 2px; }
 
-/* ── Agenda ──────────────────────────────────────────── */
+/* ── Agenda toolbar ──────────────────────────────────── */
 .agenda-toolbar {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin-bottom: 16px;
@@ -155,7 +155,26 @@ label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: bloc
 .btn-nav-fecha:hover { border-color: var(--acento); color: var(--acento); }
 #inp-fecha-agenda { width: 160px; }
 #sel-barbero-agenda { width: 180px; }
+
+/* Botones de vista */
+.vista-tabs {
+  display: flex; gap: 2px;
+  background: var(--bg3); border-radius: 8px; padding: 3px;
+  border: 1px solid var(--borde);
+}
+.vista-tab {
+  padding: 5px 12px; border-radius: 6px;
+  font-size: 12px; font-weight: 600;
+  background: transparent; color: var(--texto2);
+  transition: background .15s, color .15s;
+}
+.vista-tab.activo { background: var(--acento); color: #0f0f0f; }
+
+/* ── Columnas agenda (vista día) ─────────────────────── */
 .columnas-agenda {
+  display: flex; gap: 16px; overflow-x: auto; padding-bottom: 16px;
+}
+.columnas-agenda-dia {
   display: flex; gap: 16px; overflow-x: auto; padding-bottom: 16px;
 }
 .col-barbero {
@@ -195,6 +214,143 @@ label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: bloc
   border: 1px solid var(--borde);
 }
 .cita-acciones button:hover { border-color: var(--acento); }
+
+/* ══════════════════════════════════════════════════════
+   CALENDARIO MENSUAL
+══════════════════════════════════════════════════════ */
+.cal-mes {
+  width: 100%;
+  background: var(--bg2);
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* Cabecera días de semana */
+.cal-semana-headers {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  background: var(--bg3);
+  border-bottom: 1px solid var(--borde);
+}
+.cal-dia-header {
+  text-align: center;
+  padding: 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--texto2);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+/* Grid de días */
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+  background: var(--borde);
+}
+
+.cal-celda {
+  background: var(--bg2);
+  min-height: 72px;
+  padding: 8px 6px 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  position: relative;
+  transition: background .15s;
+}
+.cal-celda:hover { background: var(--bg3); }
+.cal-celda.vacia { background: var(--bg); cursor: default; }
+
+.cal-celda.hoy .cal-num {
+  background: var(--acento);
+  color: #0f0f0f;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+}
+
+.cal-celda.seleccionado {
+  background: rgba(212,168,83,0.08);
+  outline: 2px solid var(--acento);
+  outline-offset: -2px;
+}
+
+.cal-num {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto);
+  line-height: 1;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Badge contador de citas */
+.cal-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 20px;
+  line-height: 1.6;
+  letter-spacing: 0.3px;
+}
+.cal-badge.badge-bajo  { background: rgba(212,168,83,0.15); color: var(--acento); }
+.cal-badge.badge-medio { background: rgba(212,168,83,0.3);  color: var(--acento); }
+.cal-badge.badge-alto  { background: var(--acento); color: #0f0f0f; }
+
+/* Puntos de colores por barbero */
+.cal-puntos {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.cal-punto {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: block;
+}
+
+/* ── Header del día seleccionado ── */
+.dia-header-cal {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.dia-titulo-cal {
+  font-size: 17px;
+  font-weight: 700;
+  flex: 1;
+  color: var(--acento);
+}
+.btn-volver-mes {
+  background: var(--bg3);
+  color: var(--texto2);
+  border: 1px solid var(--borde);
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all .15s;
+}
+.btn-volver-mes:hover {
+  border-color: var(--acento);
+  color: var(--acento);
+}
 
 /* ── Walk-in ─────────────────────────────────────────── */
 .walkin-form {
@@ -343,6 +499,14 @@ label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: bloc
   .pantalla { padding: 68px 10px 20px; }
   .modal-box { padding: 20px 16px; }
   .col-barbero { flex: 0 0 220px; }
+  /* Calendario más compacto en móvil */
+  .cal-celda { min-height: 56px; padding: 5px 3px 4px; }
+  .cal-num { font-size: 12px; width: 22px; height: 22px; }
+  .cal-celda.hoy .cal-num { width: 22px; height: 22px; }
+  .cal-badge { font-size: 9px; padding: 1px 4px; }
+  .vista-tab { padding: 5px 9px; font-size: 11px; }
+  #inp-fecha-agenda { width: 130px; }
+  #sel-barbero-agenda { width: 140px; }
 }
 </style>
 </head>
@@ -377,7 +541,7 @@ label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: bloc
 <nav id="nav-principal" class="oculto">
   <div class="nav-brand">💈 <span>VillanosBarber</span></div>
   <div class="nav-tabs">
-    <button class="nav-btn" data-nav="agenda"   onclick="mostrarPantalla('agenda');   cargarAgenda()">📅 Agenda</button>
+    <button class="nav-btn" data-nav="agenda"   onclick="mostrarPantalla('agenda');   cargarMesCalendario()">📅 Agenda</button>
     <button class="nav-btn" data-nav="walkin"   onclick="mostrarPantalla('walkin')">⚡ Walk-in</button>
     <button class="nav-btn" data-nav="clientes" onclick="mostrarPantalla('clientes'); cargarClientes()">👤 Clientes</button>
     <button class="nav-btn" data-nav="config"   onclick="mostrarPantalla('config');   cargarConfig()">⚙️ Config</button>
@@ -413,16 +577,29 @@ label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: bloc
   </div>
 
   <div class="agenda-toolbar">
+    <!-- Botones de navegación -->
     <button class="btn-nav-fecha" onclick="cambiarFecha(-1)">‹</button>
-    <input id="inp-fecha-agenda" type="date">
+
+    <!-- En vista mes mostramos el título del mes; en día el input de fecha -->
+    <span id="titulo-mes-cal" style="font-weight:700;font-size:15px;color:var(--acento);min-width:140px;text-align:center"></span>
+    <input id="inp-fecha-agenda" type="date" class="oculto" style="width:160px">
+
     <button class="btn-nav-fecha" onclick="cambiarFecha(1)">›</button>
+
     <select id="sel-barbero-agenda" class="select-barbero">
       <option value="">— Todos los barberos —</option>
     </select>
+
+    <!-- Tabs de vista -->
+    <div class="vista-tabs" style="margin-left:auto">
+      <button class="vista-tab activo" id="tab-mes" onclick="switchVista('mes')">📅 Mes</button>
+      <button class="vista-tab"        id="tab-dia" onclick="switchVista('dia')">📋 Día</button>
+    </div>
+
     <button class="btn-accion" onclick="nuevaCita('')">+ Nueva cita</button>
   </div>
 
-  <div class="columnas-agenda" id="columnas-agenda">
+  <div id="columnas-agenda">
     <p class="sin-datos">Cargando agenda…</p>
   </div>
 </div>
@@ -691,6 +868,26 @@ label { font-size: 13px; color: var(--texto2); margin-bottom: 4px; display: bloc
 
 <script src="js/app.js"></script>
 <script>
+// ── Switch de vista mes/día ──────────────────────────────────
+function switchVista(v) {
+  vistaAgenda = v;
+  document.getElementById('tab-mes').classList.toggle('activo', v === 'mes');
+  document.getElementById('tab-dia').classList.toggle('activo', v === 'dia');
+
+  var tituloEl = document.getElementById('titulo-mes-cal');
+  var inpFecha = document.getElementById('inp-fecha-agenda');
+
+  if (v === 'mes') {
+    tituloEl.classList.remove('oculto');
+    inpFecha.classList.add('oculto');
+    cargarMesCalendario(mesCalendario.year, mesCalendario.month);
+  } else {
+    tituloEl.classList.add('oculto');
+    inpFecha.classList.remove('oculto');
+    cargarAgenda();
+  }
+}
+
 // Config extra que depende del DOM
 async function cargarConfig() {
   try {
@@ -745,7 +942,6 @@ var _iniciarAppOrig = iniciarApp;
 iniciarApp = async function() {
   await _iniciarAppOrig();
   cargarStats();
-  // Datalist para walk-in
   actualizarDatalistWalkin();
 };
 
