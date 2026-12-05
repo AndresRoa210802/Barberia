@@ -572,3 +572,10 @@ app.get('/api/stats', authMiddleware, async (_req, res) => {
     premiosPendientes: premiosPendientes[0]?.total || 0
   });
 });
+
+// ── Keep-alive: evita que Render duerma el servidor ──────────
+setInterval(() => {
+  https.get(BASE_URL + '/api/health', (r) => {
+    r.on('data', () => {});
+  }).on('error', () => {});
+}, 14 * 60 * 1000); // cada 14 minutos
