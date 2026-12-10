@@ -1,83 +1,52 @@
-
-const CACHE_NAME = 'clinica-dental-v2';
-
-const STATIC_ASSETS = [
+// Service worker — VillanosBarber
+// Estrategia: red primero (así cada deploy nuevo se ve de inmediato) y caché
+// solo como respaldo si no hay internet. La API nunca se cachea.
+const CACHE = 'vb-v1';
+const SHELL = [
   '/',
   '/index.html',
-  '/manifest.json'
+  '/js/app.js',
+  '/manifest.json',
+  '/img/logo.png',
+  '/img/icon-192.png'
 ];
 
-self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(STATIC_ASSETS))
-      .then(() => self.skipWaiting())
+self.addEventListener('install', (e) => {
+  e.waitUntil(
+    caches.open(CACHE).then((c) =>
+      Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))
+    ).then(() => self.skipWaiting())
   );
 });
 
-self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(
-        keys
-          .filter(key => key !== CACHE_NAME)
-          .map(key => caches.delete(key))
-      )
-    ).then(() => self.clients.claim())
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
-self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url);
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
 
-  if (
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/qr/')
-  ) {
-    event.respondWith(fetch(event.request));
-    return;
-  }
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;            // otros dominios: normal
+  if (url.pathname.startsWith('/api/')) return;               // API: siempre en vivo
+  if (url.pathname.startsWith('/tarjeta/')) return;           // tarjeta pública: en vivo
 
-  if (event.request.method !== 'GET') return;
-
-  event.respondWith(
-    fetch(event.request)
-      .then(response => {
-        if (response.ok && response.type === 'basic') {
-          const clone = response.clone();
-          caches.open(CACHE_NAME)
-            .then(cache => cache.put(event.request, clone));
+  e.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copia = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copia));
         }
-        return response;
+        return res;
       })
-      .catch(() => caches.match(event.request).then(cached => {
-        if (cached) return cached;
-        if (event.request.mode === 'navigate') {
-          return caches.match('/index.html');
-        }
-      }))
-  );
-});
-
-self.addEventListener('push', event => {
-  if (!event.data) return;
-
-  const data = event.data.json();
-
-  self.registration.showNotification(
-    data.title || 'Clínica Dental',
-    {
-      body: data.body || '',
-      icon: '/icons/icon-192x192.png',
-      badge: '/icons/icon-72x72.png',
-      data: { url: data.url || '/' }
-    }
-  );
-});
-
-self.addEventListener('notificationclick', event => {
-  event.notification.close();
-  event.waitUntil(
-    clients.openWindow(event.notification.data.url)
+      .catch(() =>
+        caches.match(req).then((hit) => hit || (req.mode === 'navigate' ? caches.match('/index.html') : undefined))
+      )
   );
 });
