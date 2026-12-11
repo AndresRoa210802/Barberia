@@ -1,0 +1,637 @@
+/**
+ * VillanosBarber — Bot de WhatsApp
+ * Usa Baileys (WhatsApp Web Multi-Device) para recibir mensajes
+ * y agendar citas en el sistema via API REST.
+ */
+
+const { default: makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+const qrcode = require('qrcode-terminal');
+const axios  = require('axios');
+const fs     = require('fs');
+const path   = require('path');
+const crypto = require('crypto');
+
+// Lee el archivo .env (si existe) sin necesitar ningún paquete extra.
+// En el servidor en la nube normalmente las variables se ponen en el panel del hosting.
+try {
+  fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split(/\r?\n/).forEach(function (l) {
+    var m = l.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+  });
+} catch (e) { /* sin .env: se usan las variables del sistema */ }
+
+const { iniciarPanel } = require('./panel-qr');
+
+// ── Configuración ────────────────────────────────────────────
+const CONFIG = {
+  API_URL:  process.env.API_URL  || 'https://barberia-t06s.onrender.com',
+  API_TOKEN: '',
+  BOT_NAME: 'VillanosBarber',
+  // En un servidor, apunta AUTH_DIR a un disco/volumen que NO se borre al reiniciar
+  AUTH_DIR: process.env.AUTH_DIR || './auth_session',
+};
+
+// ── Estado que muestra el panel web del QR ───────────────────
+const estado = {
+  activo: false,      // el bot está encendido (se prende/apaga desde la app o el panel)
+  conectado: false,   // WhatsApp vinculado y en línea
+  qr: null,           // texto del QR vigente (null si no hay)
+  numero: null,       // número vinculado
+  aviso: null,        // mensaje de advertencia para el panel
+  reconectable: false // true si el bot se detuvo y hay que reintentar a mano
+};
+let sockActual = null;
+let reiniciando = false;
+
+// El «encendido/apagado» se guarda junto a la sesión para que sobreviva a reinicios del servidor
+const ARCHIVO_ESTADO = path.join(path.resolve(CONFIG.AUTH_DIR, '..'), 'bot-config.json');
+function guardarActivo(valor) {
+  estado.activo = valor;
+  try { fs.writeFileSync(ARCHIVO_ESTADO, JSON.stringify({ activo: valor })); } catch (e) {
+    console.error('No se pudo guardar el estado del bot:', e.message);
+  }
+}
+function leerActivoInicial() {
+  try { return JSON.parse(fs.readFileSync(ARCHIVO_ESTADO, 'utf8')).activo === true; } catch (e) {}
+  // Sin archivo: si ya existe una sesión vinculada (instalaciones anteriores), arranca como siempre;
+  // si es una instalación nueva, espera a que lo actives desde la app.
+  return fs.existsSync(path.join(CONFIG.AUTH_DIR, 'creds.json'));
+}
+
+// ── Estado de conversaciones ─────────────────────────────────
+const conversaciones = new Map();
+
+setInterval(() => {
+  var ahora = Date.now();
+  for (var [jid, conv] of conversaciones) {
+    if (ahora - conv.timestamp > 30 * 60 * 1000) conversaciones.delete(jid);
+  }
+}, 10 * 60 * 1000);
+
+// ── Helpers de API ───────────────────────────────────────────
+async function obtenerToken() {
+  if (CONFIG.API_TOKEN) return CONFIG.API_TOKEN;
+  var r = await axios.post(CONFIG.API_URL + '/api/login', {
+    usuario: process.env.ADMIN_USER || 'admin',
+    password: process.env.ADMIN_PASS || 'admin123'
+  });
+  if (r.data.ok) { CONFIG.API_TOKEN = r.data.token; return CONFIG.API_TOKEN; }
+  throw new Error('No se pudo obtener token');
+}
+
+async function apiGet(endpoint) {
+  var token = await obtenerToken();
+  var r = await axios.get(CONFIG.API_URL + endpoint, { headers: { Authorization: 'Bearer ' + token } });
+  return r.data;
+}
+
+async function apiPost(endpoint, body) {
+  var token = await obtenerToken();
+  var r = await axios.post(CONFIG.API_URL + endpoint, body, { headers: { Authorization: 'Bearer ' + token } });
+  return r.data;
+}
+
+var barberosCache = null, barberosCacheTime = 0;
+async function obtenerBarberos() {
+  var ahora = Date.now();
+  if (barberosCache && ahora - barberosCacheTime < 5 * 60 * 1000) return barberosCache;
+  barberosCache = await apiGet('/api/barberos');
+  barberosCacheTime = ahora;
+  return barberosCache;
+}
+
+async function obtenerOCrearCliente(nombre, telefono) {
+  try {
+    var clientes = await apiGet('/api/clientes?q=' + encodeURIComponent(nombre));
+    var encontrado = clientes.find(c =>
+      c.nombre.toLowerCase() === nombre.toLowerCase() ||
+      (telefono && c.telefono && c.telefono.replace(/\D/g,'').endsWith(telefono.slice(-8)))
+    );
+    if (encontrado) return encontrado;
+  } catch(e) {}
+  return await apiPost('/api/clientes', { nombre, telefono });
+}
+
+async function crearCita(datos) {
+  return await apiPost('/api/citas', {
+    clienteId: datos.clienteId,
+    clienteNombre: datos.clienteNombre,
+    barberoId: datos.barberoId,
+    fecha: datos.fecha,
+    hora: datos.hora,
+    servicio: datos.servicio || 'Corte',
+    notas: datos.notas || 'Agendado por WhatsApp'
+  });
+}
+
+// ── Parsear fecha ─────────────────────────────────────────────
+function parsearFecha(texto) {
+  texto = texto.toLowerCase().trim();
+  var hoy = new Date();
+  var man = new Date(); man.setDate(man.getDate() + 1);
+  if (texto === 'hoy') return formatFecha(hoy);
+  if (texto === 'manana' || texto === 'mañana') return formatFecha(man);
+
+  var diasMap = { domingo:0, lunes:1, martes:2, 'miércoles':3, miercoles:3, jueves:4, viernes:5, 'sábado':6, sabado:6 };
+  for (var [dia, num] of Object.entries(diasMap)) {
+    if (texto.includes(dia)) {
+      var diff = (num - hoy.getDay() + 7) % 7 || 7;
+      var f = new Date(hoy); f.setDate(f.getDate() + diff);
+      return formatFecha(f);
+    }
+  }
+
+  var meses = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic',
+               'enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  for (var i = 0; i < meses.length; i++) {
+    if (texto.includes(meses[i])) {
+      var mesNum = (i % 12) + 1;
+      var diaM = texto.match(/\d+/);
+      if (diaM) {
+        var anio = hoy.getFullYear();
+        var fs = anio + '-' + String(mesNum).padStart(2,'0') + '-' + String(diaM[0]).padStart(2,'0');
+        if (new Date(fs) < hoy) fs = (anio+1) + '-' + String(mesNum).padStart(2,'0') + '-' + String(diaM[0]).padStart(2,'0');
+        return fs;
+      }
+    }
+  }
+
+  var slash = texto.match(/(\d{1,2})[\/\-](\d{1,2})/);
+  if (slash) {
+    var anio = hoy.getFullYear();
+    var fs = anio + '-' + String(slash[2]).padStart(2,'0') + '-' + String(slash[1]).padStart(2,'0');
+    if (new Date(fs) < hoy) fs = (anio+1) + '-' + String(slash[2]).padStart(2,'0') + '-' + String(slash[1]).padStart(2,'0');
+    return fs;
+  }
+  return null;
+}
+
+function parsearHora(texto) {
+  texto = texto.toLowerCase().trim();
+  var m12 = texto.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)/);
+  if (m12) {
+    var h = parseInt(m12[1]), m = parseInt(m12[2]||'0'), p = m12[3].replace(/\./g,'');
+    if (p==='pm' && h!==12) h+=12;
+    if (p==='am' && h===12) h=0;
+    return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+  }
+  var m24 = texto.match(/^(\d{1,2}):(\d{2})$/);
+  if (m24) return String(parseInt(m24[1])).padStart(2,'0')+':'+m24[2];
+  var aLas = texto.match(/(?:a las?|las?)\s*(\d{1,2})/);
+  if (aLas) { var h=parseInt(aLas[1]); if(h<7)h+=12; return String(h).padStart(2,'0')+':00'; }
+  var solo = texto.match(/^(\d{1,2})$/);
+  if (solo) { var h=parseInt(solo[1]); if(h>=1&&h<=6)h+=12; return String(h).padStart(2,'0')+':00'; }
+  return null;
+}
+
+function formatFecha(d) {
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+
+function formatFechaBonita(fs) {
+  if (!fs) return '';
+  var parts = fs.split('-');
+  var y = parts[0], m = parts[1], d = parts[2];
+  var meses = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  var dias = ['Domingo','Lunes','Martes','Miercoles','Jueves','Viernes','Sabado'];
+  var fecha = new Date(parseInt(y), parseInt(m)-1, parseInt(d));
+  return dias[fecha.getDay()]+' '+parseInt(d)+' de '+meses[parseInt(m)];
+}
+
+// ── Tarjeta de lealtad ───────────────────────────────────────
+async function enviarTarjeta(sock, jid) {
+  try {
+    var telRaw = jid.split('@')[0].replace(/\D/g,'');
+    var tel = telRaw.length > 10 ? telRaw.slice(-10) : telRaw;
+
+    var clientes = await apiGet('/api/clientes?q=' + tel);
+    var cliente = null;
+
+    if (Array.isArray(clientes) && clientes.length > 0) {
+      cliente = clientes.find(c =>
+        c.telefono && c.telefono.replace(/\D/g,'').endsWith(tel.slice(-8))
+      ) || null;
+    }
+
+    if (cliente) {
+      var id = cliente._id || cliente.id;
+      var sellosData = await apiGet('/api/clientes/' + id + '/sellos');
+      var sellos = sellosData.sellos || 0;
+      var max = sellosData.sellosParaPremio || 10;
+      var restantes = Math.max(0, max - sellos);
+      var url = CONFIG.API_URL + '/tarjeta/' + id;
+      return enviar(sock, jid,
+        '💈 *Tu Tarjeta de Lealtad — VillanosBarber*\n\n' +
+        '⭐ Sellos acumulados: *' + sellos + '/' + max + '*\n' +
+        '🎯 Te faltan *' + restantes + '* sellos para tu corte GRATIS\n\n' +
+        '🔗 Ver tu tarjeta:\n' + url
+      );
+    } else {
+      return enviar(sock, jid,
+        '💈 *Tarjeta de Lealtad VillanosBarber*\n\n' +
+        'Aun no tienes tarjeta registrada.\n' +
+        'Visitanos y te la creamos en el momento!\n\n' +
+        'Acumula *10 sellos* y gana un corte GRATIS 🎁'
+      );
+    }
+  } catch(e) {
+    console.error('Error tarjeta:', e.message);
+    return enviar(sock, jid,
+      '💈 *Tarjeta de Lealtad VillanosBarber*\n\nAcumula 10 sellos y gana un corte GRATIS 🎁\nPide tu tarjeta en la barberia.'
+    );
+  }
+}
+
+// ── Lógica principal ─────────────────────────────────────────
+async function procesarMensaje(sock, jid, texto) {
+  texto = texto.trim();
+  var conv = conversaciones.get(jid) || { paso:'inicio', datos:{}, timestamp:Date.now() };
+  conv.timestamp = Date.now();
+  var tl = texto.toLowerCase();
+
+  if (['cancelar','cancel','salir','menu','inicio'].some(p => tl.includes(p))) {
+    conversaciones.delete(jid);
+    return enviar(sock, jid, '💈 *VillanosBarber*\n\n¿En que te puedo ayudar?\n\n1️⃣ Agendar cita\n2️⃣ Ver mis citas\n3️⃣ Mi tarjeta de lealtad\n\nEscribe el numero 😊');
+  }
+
+  if (conv.paso === 'inicio') {
+    if (/1|agenda|agendar|cita|corte|reserva|quiero/i.test(texto)) {
+      conv.paso = 'pedir_nombre';
+      conversaciones.set(jid, conv);
+      return enviar(sock, jid, '✂️ ¡Con gusto te agendo!\n\n¿A que *nombre* la registramos?');
+    }
+    if (/2|mis citas|tengo cita/i.test(texto)) return enviar(sock, jid, '📅 Escribenos y te confirmamos tus citas.');
+    if (/3|tarjeta|sello|puntos|lealtad/i.test(texto)) return enviarTarjeta(sock, jid);
+    return enviar(sock, jid, '💈 *¡Bienvenido a VillanosBarber!* 💈\n\n¿En que te puedo ayudar?\n\n1️⃣ Agendar una cita\n2️⃣ Ver mis citas\n3️⃣ Mi tarjeta de lealtad\n\nEscribe el numero 😊');
+  }
+
+  if (conv.paso === 'pedir_nombre') {
+    if (texto.length < 2) return enviar(sock, jid, '¿Puedes decirme tu nombre? 😊');
+    conv.datos.nombre = texto.trim();
+    conv.paso = 'pedir_fecha';
+    conversaciones.set(jid, conv);
+    var man = new Date(); man.setDate(man.getDate()+1);
+    return enviar(sock, jid, '👤 ¡Hola *' + conv.datos.nombre + '*!\n\n📅 ¿Para que *fecha*?\n\n• _hoy_\n• _manana_ (' + formatFechaBonita(formatFecha(man)) + ')\n• _lunes_, _martes_...\n• _5 de diciembre_');
+  }
+
+  if (conv.paso === 'pedir_fecha') {
+    var fecha = parsearFecha(texto);
+    if (!fecha) return enviar(sock, jid, 'No entendi la fecha 😅\nIntenta: _manana_, _lunes_, _5 de diciembre_');
+    var hoy = new Date(); hoy.setHours(0,0,0,0);
+    if (new Date(fecha+'T12:00:00') < hoy) return enviar(sock, jid, 'Esa fecha ya paso 😅 ¿Puedes elegir una fecha futura?');
+    conv.datos.fecha = fecha;
+    conv.paso = 'pedir_hora';
+    conversaciones.set(jid, conv);
+    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n\nEjemplos: _10am_, _2pm_, _3:30pm_, _15:00_');
+  }
+
+  if (conv.paso === 'pedir_hora') {
+    var hora = parsearHora(texto);
+    if (!hora) return enviar(sock, jid, 'No entendi la hora 😅\nIntenta: _10am_, _2:30pm_, _14:00_');
+    var hNum = parseInt(hora.split(':')[0]);
+    if (hNum < 7 || hNum >= 21) return enviar(sock, jid, 'Horario: 7am a 9pm ⏰\n¿Que hora dentro de ese rango?');
+    conv.datos.hora = hora;
+    conv.paso = 'pedir_barbero';
+    conversaciones.set(jid, conv);
+    try {
+      var barberos = await obtenerBarberos();
+      if (!barberos.length) {
+        conv.datos.barberoId = ''; conv.datos.barberoNombre = 'Cualquier barbero';
+        conv.paso = 'confirmar'; conversaciones.set(jid, conv);
+        return mostrarConfirmacion(sock, jid, conv.datos);
+      }
+      var lista = barberos.map((b,i) => (i+1) + '️⃣ ' + b.nombre).join('\n');
+      return enviar(sock, jid, '✂️ ¿Con que *barbero*?\n\n' + lista + '\n\n_(Numero o nombre)_');
+    } catch(e) {
+      conv.datos.barberoId = ''; conv.datos.barberoNombre = 'Sin asignar';
+      conv.paso = 'confirmar'; conversaciones.set(jid, conv);
+      return mostrarConfirmacion(sock, jid, conv.datos);
+    }
+  }
+
+  if (conv.paso === 'pedir_barbero') {
+    var barberos = await obtenerBarberos();
+    var sel = null;
+    var num = parseInt(texto);
+    if (!isNaN(num) && num >= 1 && num <= barberos.length) sel = barberos[num-1];
+    if (!sel) sel = barberos.find(b => b.nombre.toLowerCase().includes(tl) || tl.includes(b.nombre.toLowerCase().split(' ')[0]));
+    if (!sel && /cualquiera|no importa|el que sea/i.test(texto)) {
+      conv.datos.barberoId = ''; conv.datos.barberoNombre = 'Cualquier barbero';
+    } else if (sel) {
+      conv.datos.barberoId = sel._id || sel.id; conv.datos.barberoNombre = sel.nombre;
+    } else {
+      var lista = barberos.map((b,i) => (i+1) + '️⃣ ' + b.nombre).join('\n');
+      return enviar(sock, jid, 'No reconoci ese nombre 😅\n\nElige:\n' + lista);
+    }
+    conv.paso = 'confirmar'; conversaciones.set(jid, conv);
+    return mostrarConfirmacion(sock, jid, conv.datos);
+  }
+
+  if (conv.paso === 'confirmar') {
+    if (/si|sí|ok|listo|confirmo|correcto|dale|va|yes/i.test(texto)) {
+      try {
+        // Extraer teléfono del JID
+        var telRaw = jid.split('@')[0].replace(/\D/g,'');
+        var tel = telRaw.length > 10 ? telRaw.slice(-10) : telRaw;
+        var cliente = await obtenerOCrearCliente(conv.datos.nombre, tel);
+        await crearCita({
+          clienteId: cliente._id || cliente.id,
+          clienteNombre: conv.datos.nombre,
+          barberoId: conv.datos.barberoId,
+          fecha: conv.datos.fecha,
+          hora: conv.datos.hora
+        });
+        conversaciones.delete(jid);
+        var partes = conv.datos.hora.split(':');
+        var hh = parseInt(partes[0]), mm = partes[1];
+        var p = hh >= 12 ? 'pm' : 'am';
+        var h12 = hh > 12 ? hh - 12 : (hh || 12);
+        var clienteId = cliente._id || cliente.id;
+        var urlTarjeta = CONFIG.API_URL + '/tarjeta/' + clienteId;
+        return enviar(sock, jid,
+          '✅ *¡Cita confirmada!*\n\n💈 *' + CONFIG.BOT_NAME + '*\n' +
+          '👤 *' + conv.datos.nombre + '*\n' +
+          '📅 ' + formatFechaBonita(conv.datos.fecha) + '\n' +
+          '⏰ ' + h12 + ':' + mm + ' ' + p + '\n' +
+          (conv.datos.barberoNombre !== 'Cualquier barbero' ? '✂️ ' + conv.datos.barberoNombre + '\n' : '') +
+          '\n🎴 Tu tarjeta de lealtad:\n' + urlTarjeta +
+          '\n\n¡Te esperamos! 😊'
+        );
+      } catch(e) {
+        console.error('Error creando cita:', e.message);
+        conversaciones.delete(jid);
+        return enviar(sock, jid, '❌ Hubo un problema. Por favor intentalo de nuevo.');
+      }
+    }
+    if (/no|cambiar|modificar/i.test(texto)) {
+      conversaciones.delete(jid);
+      return enviar(sock, jid, 'Sin problema. Escribe *1* para agendar de nuevo.');
+    }
+    return mostrarConfirmacion(sock, jid, conv.datos);
+  }
+
+  conversaciones.delete(jid);
+  return enviar(sock, jid, '💈 *VillanosBarber*\n\n1️⃣ Agendar cita\n2️⃣ Ver mis citas\n3️⃣ Tarjeta de lealtad');
+}
+
+async function mostrarConfirmacion(sock, jid, datos) {
+  var partes = datos.hora.split(':');
+  var hh = parseInt(partes[0]), mm = partes[1];
+  var p = hh >= 12 ? 'pm' : 'am';
+  var h12 = hh > 12 ? hh - 12 : (hh || 12);
+  return enviar(sock, jid,
+    '📋 *Resumen:*\n\n' +
+    '👤 *' + datos.nombre + '*\n' +
+    '📅 ' + formatFechaBonita(datos.fecha) + '\n' +
+    '⏰ ' + h12 + ':' + mm + ' ' + p + '\n' +
+    '✂️ ' + (datos.barberoNombre || 'Sin asignar') + '\n\n' +
+    '¿Todo bien? Escribe *Si* para confirmar o *No* para cambiar.'
+  );
+}
+
+async function enviar(sock, jid, texto) {
+  try {
+    console.log('📤 Enviando a:', jid);
+    await sock.sendMessage(jid, { text: texto });
+    console.log('✅ Enviado OK');
+  } catch(e) {
+    console.error('❌ Error al enviar:', e.message);
+    // Intentar con formato alternativo
+    try {
+      var jidAlt = jid.replace('@s.whatsapp.net', '@lid');
+      console.log('🔄 Reintentando con:', jidAlt);
+      await sock.sendMessage(jidAlt, { text: texto });
+      console.log('✅ Enviado OK (formato lid)');
+    } catch(e2) {
+      console.error('❌ Error también con lid:', e2.message);
+    }
+  }
+}
+
+// ── Iniciar bot ──────────────────────────────────────────────
+let timerReconexion = null;
+function reconectarEn(ms) {
+  clearTimeout(timerReconexion);
+  timerReconexion = setTimeout(function () { iniciarBot().catch(console.error); }, ms);
+}
+
+async function iniciarBot() {
+  clearTimeout(timerReconexion);
+  if (!estado.activo) return;     // apagado: no se conecta a WhatsApp
+
+  // Nunca debe haber dos conexiones vivas: se cierra la anterior (sin que dispare reconexiones)
+  if (sockActual) {
+    try {
+      sockActual.ev.removeAllListeners('connection.update');
+      sockActual.ev.removeAllListeners('messages.upsert');
+    } catch (e) {}
+    try { sockActual.end(undefined); } catch (e) {}
+    sockActual = null;
+  }
+
+  if (!fs.existsSync(CONFIG.AUTH_DIR)) fs.mkdirSync(CONFIG.AUTH_DIR, { recursive: true });
+
+  const { state, saveCreds } = await useMultiFileAuthState(CONFIG.AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
+  console.log('Usando Baileys version:', version.join('.'));
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    printQRInTerminal: false,   // el QR se imprime abajo (consola) y se muestra en el panel web
+    logger: {
+      level: 'silent',
+      trace(){}, debug(){}, info(){}, warn(){},
+      error: console.error, fatal: console.error,
+      child(){ return this; }
+    },
+    browser: ['VillanosBarber', 'Chrome', '110.0'],
+    connectTimeoutMs: 60000,
+    defaultQueryTimeoutMs: 60000,
+    keepAliveIntervalMs: 10000,
+  });
+
+  sockActual = sock;
+
+  sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
+    if (sock !== sockActual) return;   // evento de un socket viejo
+
+    if (qr) {
+      estado.qr = qr;
+      estado.conectado = false;
+      if (!estado.qrDesde) estado.qrDesde = Date.now();
+      console.log('\n📱 Escanea este QR con WhatsApp del negocio (o ábrelo en la página /qr):\n');
+      qrcode.generate(qr, { small: true });
+    }
+    if (connection === 'close') {
+      estado.conectado = false;
+      var code = lastDisconnect?.error?.output?.statusCode;
+      console.log('Conexion cerrada. Codigo:', code);
+
+      if (!estado.activo) return;   // lo apagaron a propósito: no reconectar
+
+      // Si nadie escanea el QR en 10 minutos, se apaga solo (evita intentos de vinculación sin fin)
+      if (!state.creds.registered && estado.qrDesde && Date.now() - estado.qrDesde > 10 * 60 * 1000) {
+        console.log('Nadie escaneó el QR en 10 minutos. Bot apagado.');
+        detenerBot('Se apagó porque nadie escaneó el QR en 10 minutos. Pulsa «Activar» para intentarlo de nuevo.');
+        return;
+      }
+
+      if (code === DisconnectReason.loggedOut) {
+        // Se desvinculó desde el teléfono (o desde el panel): se borra la sesión y sale un QR nuevo
+        console.log('Sesion cerrada. Se borra la sesion y se genera un QR nuevo...');
+        reiniciarDesdeCero();
+      } else if (code === DisconnectReason.connectionReplaced) {
+        // Hay OTRO bot usando esta misma sesión (por ejemplo el de tu PC). No se pelean por ella.
+        estado.qr = null;
+        estado.aviso = 'Este WhatsApp se abrió en otro lugar (¿sigue encendido el bot de tu computadora?). ' +
+                       'Apaga el otro y pulsa «Reintentar conexión».';
+        estado.reconectable = true;
+        console.log('⚠️ ' + estado.aviso);
+      } else {
+        console.log('Reconectando en 5 segundos...');
+        reconectarEn(5000);
+      }
+    }
+    if (connection === 'open') {
+      estado.conectado = true;
+      estado.qr = null;
+      estado.qrDesde = null;
+      estado.aviso = null;
+      estado.reconectable = false;
+      estado.numero = ((sock.user && sock.user.id) || '').split(':')[0].split('@')[0] || null;
+      console.log('\n✅ Bot conectado — VillanosBarber listo!' + (estado.numero ? ' (+' + estado.numero + ')' : '') + '\n');
+    }
+  });
+
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return;
+    for (var msg of messages) {
+      if (msg.key.fromMe) continue;
+      if (msg.key.remoteJid === 'status@broadcast') continue;
+      if (msg.key.remoteJid.endsWith('@g.us')) continue;
+
+      // Obtener JID real — @lid es ID interno, buscar número real en participant o pushName
+      var jidRaw = msg.key.remoteJid;
+      var jid = jidRaw;
+
+      // Si es @lid, intentar obtener el número real del mensaje
+      if (jidRaw.endsWith('@lid')) {
+        // El número real puede estar en message.senderKeyDistributionMessage o en otros campos
+        var numRaw = msg.key.participant ||
+                     msg.message?.senderKeyDistributionMessage?.groupId ||
+                     null;
+        if (numRaw && !numRaw.endsWith('@lid')) {
+          jid = numRaw;
+        } else {
+          // Extraer dígitos del lid y construir JID con código México
+          var digits = jidRaw.replace('@lid','').replace(/\D/g,'');
+          // El lid no es el número — necesitamos el número del pushName/notify
+          var notify = msg.pushName || '';
+          console.log('⚠️ JID @lid detectado. pushName:', notify, '| msg.key:', JSON.stringify(msg.key));
+          // Mantener @lid por ahora para ver qué hay en los logs
+        }
+      }
+
+      var texto =
+        msg.message?.conversation ||
+        msg.message?.extendedTextMessage?.text || '';
+      if (!texto) continue;
+
+      console.log('📩 [' + jid + ']: ' + texto);
+      try {
+        await procesarMensaje(sock, jid, texto);
+      } catch(e) {
+        console.error('Error:', e);
+        try { await enviar(sock, jid, '❌ Error interno. Intenta de nuevo.'); } catch(e2){}
+      }
+    }
+  });
+}
+
+// ── Sesión: borrar y pedir un QR nuevo ───────────────────────
+function reiniciarDesdeCero() {
+  if (reiniciando) return;
+  reiniciando = true;
+  estado.conectado = false;
+  estado.qr = null;
+  estado.numero = null;
+  estado.aviso = null;
+  estado.reconectable = false;
+  estado.qrDesde = null;
+  try { fs.rmSync(CONFIG.AUTH_DIR, { recursive: true, force: true }); } catch (e) {}
+  setTimeout(function () {
+    reiniciando = false;
+    iniciarBot().catch(console.error);   // solo arranca si el bot sigue activo
+  }, 2000);
+}
+
+// Botón «Activar»: prende el bot (si no hay WhatsApp vinculado, aparece el QR)
+function activarBot() {
+  if (estado.activo && sockActual && (estado.conectado || estado.qr)) return;
+  estado.aviso = null;
+  estado.reconectable = false;
+  estado.qrDesde = null;
+  guardarActivo(true);
+  iniciarBot().catch(console.error);
+}
+
+// Botón «Apagar»: cierra la conexión sin desvincular (al activar de nuevo entra sin QR)
+function detenerBot(aviso) {
+  guardarActivo(false);
+  estado.conectado = false;
+  estado.qr = null;
+  estado.qrDesde = null;
+  estado.reconectable = false;
+  estado.aviso = typeof aviso === 'string' ? aviso : null;
+  try { if (sockActual) sockActual.end(undefined); } catch (e) {}
+}
+
+// Botón «Desvincular» del panel
+async function cerrarSesionWhatsApp() {
+  try {
+    if (sockActual && estado.conectado) await sockActual.logout();   // dispara loggedOut → reiniciarDesdeCero()
+    else reiniciarDesdeCero();
+  } catch (e) {
+    console.error('Error al desvincular:', e.message);
+    reiniciarDesdeCero();
+  }
+}
+
+// Botón «Reintentar conexión» del panel
+function reintentarConexion() {
+  estado.aviso = null;
+  estado.reconectable = false;
+  estado.qrDesde = null;
+  guardarActivo(true);
+  iniciarBot().catch(console.error);
+}
+
+// ── Panel web del QR ─────────────────────────────────────────
+var panelPassword = process.env.PANEL_PASSWORD;
+if (!panelPassword) {
+  panelPassword = crypto.randomBytes(9).toString('base64url');
+  console.log('⚠️  No definiste PANEL_PASSWORD. Contraseña temporal del panel: ' + panelPassword);
+  console.log('    (define PANEL_PASSWORD en tus variables de entorno para que no cambie)');
+}
+if (!process.env.BOT_KEY) {
+  console.log('⚠️  No definiste BOT_KEY: la app de la barbería no podrá activar el bot ni mostrar el QR.');
+}
+iniciarPanel({
+  estado: estado,
+  usuario: process.env.PANEL_USER || 'admin',
+  password: panelPassword,
+  key: process.env.BOT_KEY || '',
+  port: process.env.PORT || 3000,
+  onLogout: cerrarSesionWhatsApp,
+  onReconectar: reintentarConexion,
+  onActivar: activarBot,
+  onDetener: function () { detenerBot(); }
+});
+
+// Arranque: se reconecta solo si estaba encendido antes del reinicio
+estado.activo = leerActivoInicial();
+console.log(estado.activo ? '🟢 Bot activo: conectando a WhatsApp…' : '⚪ Bot apagado: actívalo desde la app de la barbería (WhatsApp).');
+iniciarBot().catch(console.error);

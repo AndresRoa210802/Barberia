@@ -553,6 +553,63 @@ app.get('/api/wallet-pass/:clienteId', authMiddleware, async (req, res) => {
   }
 });
 
+// ── WhatsApp: control del bot (servicio aparte en Render) ────
+// Variables de entorno de ESTE servidor:
+//   BOT_URL = https://nombre-de-tu-bot.onrender.com
+//   BOT_KEY = la misma clave que pusiste en el bot
+const BOT_URL = (process.env.BOT_URL || '').replace(/\/+$/, '');
+const BOT_KEY = process.env.BOT_KEY || '';
+
+function soloAdmin(req, res, next) {
+  if (!req.usuario || req.usuario.rol !== 'admin')
+    return res.status(403).json({ error: 'Solo el administrador puede usar esto' });
+  next();
+}
+
+function llamarBot(metodo, ruta) {
+  return new Promise((resolve, reject) => {
+    if (!BOT_URL || !BOT_KEY)
+      return reject(Object.assign(new Error('El bot no está configurado (faltan BOT_URL y BOT_KEY)'), { codigo: 503 }));
+    const url = new URL(BOT_URL + ruta);
+    const lib = url.protocol === 'http:' ? require('http') : https;
+    const req = lib.request(url, {
+      method: metodo,
+      timeout: 15000,
+      headers: { 'x-bot-key': BOT_KEY, 'Content-Length': 0 }
+    }, resp => {
+      let data = '';
+      resp.on('data', c => { data += c; });
+      resp.on('end', () => {
+        try { resolve({ status: resp.statusCode, body: JSON.parse(data || '{}') }); }
+        catch (e) { reject(Object.assign(new Error('Respuesta inválida del bot'), { codigo: 502 })); }
+      });
+    });
+    req.on('timeout', () => req.destroy(Object.assign(new Error('El bot no responde'), { codigo: 504 })));
+    req.on('error', e => reject(Object.assign(e, { codigo: e.codigo || 502 })));
+    req.end();
+  });
+}
+
+function rutaBot(metodo, rutaBotRemota) {
+  return async (_req, res) => {
+    try {
+      const r = await llamarBot(metodo, rutaBotRemota);
+      res.status(r.status).json(r.body);
+    } catch (e) {
+      const codigo = e.codigo || 502;
+      res.status(codigo).json({
+        error: codigo === 503 ? e.message : 'No se pudo hablar con el bot (puede estar iniciando). Reintenta en unos segundos.'
+      });
+    }
+  };
+}
+
+app.get( '/api/whatsapp/estado',     authMiddleware, soloAdmin, rutaBot('GET',  '/qr/estado'));
+app.post('/api/whatsapp/activar',    authMiddleware, soloAdmin, rutaBot('POST', '/qr/activar'));
+app.post('/api/whatsapp/detener',    authMiddleware, soloAdmin, rutaBot('POST', '/qr/detener'));
+app.post('/api/whatsapp/desvincular',authMiddleware, soloAdmin, rutaBot('POST', '/qr/cerrar-sesion'));
+app.post('/api/whatsapp/reconectar', authMiddleware, soloAdmin, rutaBot('POST', '/qr/reconectar'));
+
 // ── Estadísticas básicas ─────────────────────────────────────
 app.get('/api/stats', authMiddleware, async (_req, res) => {
   const ahora = ahoraEnMexico();
@@ -572,10 +629,3 @@ app.get('/api/stats', authMiddleware, async (_req, res) => {
     premiosPendientes: premiosPendientes[0]?.total || 0
   });
 });
-
-// ── Keep-alive: evita que Render duerma el servidor ──────────
-setInterval(() => {
-  https.get(BASE_URL + '/api/health', (r) => {
-    r.on('data', () => {});
-  }).on('error', () => {});
-}, 14 * 60 * 1000); // cada 14 minutos

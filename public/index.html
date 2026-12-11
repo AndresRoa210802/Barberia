@@ -646,6 +646,37 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
 .menu-pie .btn-cerrar-sesion { padding: 9px 16px; font-size: 13px; }
 
 /* ══════════════════════════════════════════════════════
+   PANTALLA WHATSAPP
+══════════════════════════════════════════════════════ */
+[hidden] { display: none !important; }
+.wa-caja { text-align: center; margin-left: auto; margin-right: auto; max-width: 440px; }
+.wa-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 14px; border-radius: 999px; margin-bottom: 18px;
+  font-size: 13px; font-weight: 600; background: var(--bg3); color: var(--texto2);
+}
+.wa-punto { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.wa-pill.ok  { color: var(--verde); }
+.wa-pill.mal { color: var(--rojo); }
+.wa-pill.esp { color: var(--acento); }
+.wa-pill.esp .wa-punto { animation: waPulso 1.2s infinite; }
+@keyframes waPulso { 50% { opacity: .25; } }
+.wa-qr { background: #fff; border-radius: 12px; padding: 10px; display: inline-block; line-height: 0; }
+.wa-qr img { width: min(300px, 72vw); height: min(300px, 72vw); }
+.wa-grande { font-size: 54px; line-height: 1; margin: 6px 0 10px; }
+.wa-num { font-size: 18px; font-weight: 600; margin-bottom: 4px; }
+.wa-txt { color: var(--texto2); font-size: 14px; line-height: 1.5; margin-bottom: 4px; }
+.wa-pasos { text-align: left; color: var(--texto2); font-size: 14px; line-height: 1.7; padding-left: 20px; margin: 18px 0 0; }
+.wa-aviso {
+  background: #2a1d1d; border: 1px solid #5a2e2e; color: #f0b4b4;
+  border-radius: var(--radio); padding: 10px 12px; font-size: 13px; text-align: left; margin-bottom: 16px;
+}
+.wa-caja button { width: 100%; margin-top: 14px; padding: 12px 16px; font-size: 14px; border-radius: var(--radio); }
+.wa-caja button.wa-rojo { color: var(--rojo); border-color: #5a2e2e; }
+.wa-caja button:disabled { opacity: .5; cursor: default; }
+.wa-pie { color: var(--texto2); font-size: 12px; margin-top: 14px; }
+
+/* ══════════════════════════════════════════════════════
    MÓVIL / iPHONE
 ══════════════════════════════════════════════════════ */
 #nav-principal {
@@ -746,6 +777,7 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
     <button class="nav-btn" data-nav="walkin"   onclick="mostrarPantalla('walkin')">⚡ Walk-in</button>
     <button class="nav-btn" data-nav="clientes" onclick="mostrarPantalla('clientes'); cargarClientes()">👤 Clientes</button>
     <button class="nav-btn" data-nav="config"   onclick="mostrarPantalla('config');   cargarConfig()">⚙️ Config</button>
+    <button class="nav-btn" data-nav="whatsapp" data-solo-admin hidden onclick="mostrarPantalla('whatsapp')">💬 WhatsApp</button>
   </div>
   <div class="nav-usuario">
     <span id="nombre-usuario-nav"></span>
@@ -768,6 +800,7 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
     <button class="menu-item" data-menu="walkin"   onclick="irMenu('walkin')"><span class="ico">⚡</span> Walk-in</button>
     <button class="menu-item" data-menu="clientes" onclick="irMenu('clientes'); cargarClientes()"><span class="ico">👤</span> Clientes</button>
     <button class="menu-item" data-menu="config"   onclick="irMenu('config');   cargarConfig()"><span class="ico">⚙️</span> Config</button>
+    <button class="menu-item" data-menu="whatsapp" data-solo-admin hidden onclick="irMenu('whatsapp')"><span class="ico">💬</span> WhatsApp</button>
   </div>
   <div class="menu-pie">
     <span id="nombre-usuario-menu"></span>
@@ -934,6 +967,19 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
       <input id="cfg-confirmar-pass" type="password" placeholder="Repite la contraseña">
     </div>
     <button class="btn-secundario" onclick="cambiarPassword()">Cambiar contraseña</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════
+     PANTALLA: WHATSAPP (conexión del bot) — solo admin
+════════════════════════════════════════════════════════ -->
+<div id="pantalla-whatsapp" class="pantalla oculto">
+  <div class="pantalla-header">
+    <span class="pantalla-titulo">💬 WhatsApp</span>
+  </div>
+  <div class="config-seccion wa-caja">
+    <div id="wa-contenido"><div class="wa-pill esp"><span class="wa-punto"></span>Cargando…</div></div>
+    <div class="wa-pie" id="wa-pie"></div>
   </div>
 </div>
 
@@ -1145,8 +1191,93 @@ mostrarPantalla = function(nombre) {
     cerrarMenu();
     document.getElementById('nav-principal').classList.add('oculto');
   }
+  // WhatsApp: solo consulta al bot mientras esa pantalla está abierta
+  if (nombre === 'whatsapp') waIniciar(); else waDetener();
   window.scrollTo(0, 0);
 };
+
+// ── Pantalla WhatsApp ────────────────────────────────────────
+var waTimer = null, waHtml = '';
+
+function waEsc(t) {
+  return String(t).replace(/[&<>"']/g, function(c) {
+    return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+  });
+}
+function waMensaje(err) {
+  var m = (err && err.message) || '';
+  try { var j = JSON.parse(m); if (j && j.error) return j.error; } catch (x) {}
+  return m || 'Error desconocido';
+}
+
+function waPintar(e) {
+  var html = '';
+  if (e.error) {
+    html = '<div class="wa-pill mal"><span class="wa-punto"></span>Sin conexión con el bot</div>' +
+           '<div class="wa-aviso">' + waEsc(e.error) + '</div>' +
+           '<p class="wa-txt">Reintentando automáticamente…</p>';
+  } else {
+    if (e.aviso) html += '<div class="wa-aviso">' + waEsc(e.aviso) + '</div>';
+    if (e.activo === false) {
+      html += '<div class="wa-pill mal"><span class="wa-punto"></span>Bot apagado</div>' +
+              '<p class="wa-txt">Activa el bot para que conteste los mensajes de tus clientes.<br>' +
+              'Si no hay un WhatsApp vinculado, aparecerá un código QR para escanear.</p>' +
+              '<button class="btn-accion" data-wa="activar">Activar WhatsApp</button>';
+    } else if (e.conectado) {
+      html += '<div class="wa-pill ok"><span class="wa-punto"></span>Conectado</div>' +
+              '<div class="wa-grande">✅</div>' +
+              '<p class="wa-num">' + (e.numero ? '+' + waEsc(e.numero) : 'WhatsApp vinculado') + '</p>' +
+              '<p class="wa-txt">El bot está contestando mensajes.</p>' +
+              '<button class="btn-secundario wa-rojo" data-wa="desvincular">Desvincular / cambiar de número</button>' +
+              '<button class="btn-secundario" data-wa="detener">Apagar el bot</button>';
+    } else if (e.qr) {
+      html += '<div class="wa-pill esp"><span class="wa-punto"></span>Esperando que escanees el QR</div><br>' +
+              '<div class="wa-qr"><img alt="Código QR de WhatsApp" src="' + e.qr + '"></div>' +
+              '<ol class="wa-pasos"><li>Abre WhatsApp en el teléfono del negocio</li>' +
+              '<li>Toca <b>Dispositivos vinculados</b></li>' +
+              '<li>Toca <b>Vincular un dispositivo</b> y escanea este código</li></ol>' +
+              '<button class="btn-secundario" data-wa="detener">Cancelar</button>';
+    } else if (e.reconectable) {
+      html += '<div class="wa-pill mal"><span class="wa-punto"></span>Desconectado</div>' +
+              '<button class="btn-accion" data-wa="reconectar">Reintentar conexión</button>';
+    } else {
+      html += '<div class="wa-pill esp"><span class="wa-punto"></span>Conectando con WhatsApp…</div>' +
+              '<p class="wa-txt">En unos segundos aparece el código QR.</p>' +
+              '<button class="btn-secundario" data-wa="detener">Cancelar</button>';
+    }
+  }
+  // Solo se repinta si cambió algo (así no parpadea ni se pierde un clic)
+  if (html !== waHtml) { document.getElementById('wa-contenido').innerHTML = html; waHtml = html; }
+  document.getElementById('wa-pie').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-MX');
+}
+
+async function waConsultar() {
+  if (document.hidden) return;
+  try { waPintar(await api('/api/whatsapp/estado')); }
+  catch (err) { waPintar({ error: waMensaje(err) }); }
+}
+function waIniciar() {
+  waDetener();
+  waHtml = '';
+  waConsultar();
+  waTimer = setInterval(waConsultar, 2500);
+}
+function waDetener() {
+  if (waTimer) { clearInterval(waTimer); waTimer = null; }
+}
+async function waAccion(accion) {
+  if (accion === 'desvincular' &&
+      !confirm('¿Desvincular este WhatsApp? El bot dejará de contestar hasta que escanees un QR nuevo.')) return;
+  try { await api('/api/whatsapp/' + accion, { method: 'POST' }); }
+  catch (err) { waPintar({ error: waMensaje(err) }); return; }
+  setTimeout(waConsultar, 1200);
+}
+document.getElementById('wa-contenido').addEventListener('click', function(ev) {
+  var b = ev.target.closest('button[data-wa]');
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  waAccion(b.getAttribute('data-wa'));
+});
 
 // ── Switch de vista mes/día ──────────────────────────────────
 function switchVista(v) {
@@ -1223,6 +1354,9 @@ iniciarApp = async function() {
   await _iniciarAppOrig();
   var nombreUsr = (sesionUsuario && sesionUsuario.nombre) || 'Usuario';
   document.getElementById('nombre-usuario-menu').textContent = nombreUsr;
+  // Opciones solo para administrador (WhatsApp)
+  var esAdm = !!(sesionUsuario && sesionUsuario.rol === 'admin');
+  document.querySelectorAll('[data-solo-admin]').forEach(function(el) { el.hidden = !esAdm; });
   cargarStats();
   actualizarDatalistWalkin();
 };
