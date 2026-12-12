@@ -1,9 +1,3 @@
-/**
- * VillanosBarber — Bot de WhatsApp
- * Usa Baileys (WhatsApp Web Multi-Device) para recibir mensajes
- * y agendar citas en el sistema via API REST.
- */
-
 const { default: makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
 const axios  = require('axios');
@@ -79,16 +73,31 @@ async function obtenerToken() {
   throw new Error('No se pudo obtener token');
 }
 
-async function apiGet(endpoint) {
-  var token = await obtenerToken();
-  var r = await axios.get(CONFIG.API_URL + endpoint, { headers: { Authorization: 'Bearer ' + token } });
-  return r.data;
+// El token de la barberia dura 8 h: si vence (401) se pide otro y se reintenta una vez.
+// El timeout largo da tiempo a que Render despierte la barberia si estaba dormida.
+async function llamarApi(metodo, endpoint, body) {
+  for (var intento = 0; intento < 2; intento++) {
+    var token = await obtenerToken();
+    try {
+      var r = await axios({
+        method: metodo, url: CONFIG.API_URL + endpoint, data: body,
+        headers: { Authorization: 'Bearer ' + token }, timeout: 60000
+      });
+      return r.data;
+    } catch (e) {
+      if (e.response && e.response.status === 401 && intento === 0) { CONFIG.API_TOKEN = ''; continue; }
+      throw e;
+    }
+  }
 }
+async function apiGet(endpoint) { return llamarApi('get', endpoint); }
+async function apiPost(endpoint, body) { return llamarApi('post', endpoint, body); }
 
-async function apiPost(endpoint, body) {
-  var token = await obtenerToken();
-  var r = await axios.post(CONFIG.API_URL + endpoint, body, { headers: { Authorization: 'Bearer ' + token } });
-  return r.data;
+// Hora de Mexico (UTC-6 fija). Render corre en UTC: de noche "hoy" ya caia en el dia siguiente.
+// Devuelve un Date cuyos campos locales (getDate, getDay...) son los de Mexico.
+function ahoraMX() {
+  var d = new Date(Date.now() - 6 * 3600 * 1000);
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes());
 }
 
 var barberosCache = null, barberosCacheTime = 0;
@@ -127,8 +136,8 @@ async function crearCita(datos) {
 // ── Parsear fecha ─────────────────────────────────────────────
 function parsearFecha(texto) {
   texto = texto.toLowerCase().trim();
-  var hoy = new Date();
-  var man = new Date(); man.setDate(man.getDate() + 1);
+  var hoy = ahoraMX();
+  var man = ahoraMX(); man.setDate(man.getDate() + 1);
   if (texto === 'hoy') return formatFecha(hoy);
   if (texto === 'manana' || texto === 'mañana') return formatFecha(man);
 
@@ -150,7 +159,7 @@ function parsearFecha(texto) {
       if (diaM) {
         var anio = hoy.getFullYear();
         var fs = anio + '-' + String(mesNum).padStart(2,'0') + '-' + String(diaM[0]).padStart(2,'0');
-        if (new Date(fs) < hoy) fs = (anio+1) + '-' + String(mesNum).padStart(2,'0') + '-' + String(diaM[0]).padStart(2,'0');
+        if (fs < formatFecha(hoy)) fs = (anio+1) + '-' + String(mesNum).padStart(2,'0') + '-' + String(diaM[0]).padStart(2,'0');
         return fs;
       }
     }
@@ -160,7 +169,7 @@ function parsearFecha(texto) {
   if (slash) {
     var anio = hoy.getFullYear();
     var fs = anio + '-' + String(slash[2]).padStart(2,'0') + '-' + String(slash[1]).padStart(2,'0');
-    if (new Date(fs) < hoy) fs = (anio+1) + '-' + String(slash[2]).padStart(2,'0') + '-' + String(slash[1]).padStart(2,'0');
+    if (fs < formatFecha(hoy)) fs = (anio+1) + '-' + String(slash[2]).padStart(2,'0') + '-' + String(slash[1]).padStart(2,'0');
     return fs;
   }
   return null;
@@ -270,14 +279,14 @@ async function procesarMensaje(sock, jid, texto) {
     conv.datos.nombre = texto.trim();
     conv.paso = 'pedir_fecha';
     conversaciones.set(jid, conv);
-    var man = new Date(); man.setDate(man.getDate()+1);
+    var man = ahoraMX(); man.setDate(man.getDate()+1);
     return enviar(sock, jid, '👤 ¡Hola *' + conv.datos.nombre + '*!\n\n📅 ¿Para que *fecha*?\n\n• _hoy_\n• _manana_ (' + formatFechaBonita(formatFecha(man)) + ')\n• _lunes_, _martes_...\n• _5 de diciembre_');
   }
 
   if (conv.paso === 'pedir_fecha') {
     var fecha = parsearFecha(texto);
     if (!fecha) return enviar(sock, jid, 'No entendi la fecha 😅\nIntenta: _manana_, _lunes_, _5 de diciembre_');
-    var hoy = new Date(); hoy.setHours(0,0,0,0);
+    var hoy = ahoraMX(); hoy.setHours(0,0,0,0);
     if (new Date(fecha+'T12:00:00') < hoy) return enviar(sock, jid, 'Esa fecha ya paso 😅 ¿Puedes elegir una fecha futura?');
     conv.datos.fecha = fecha;
     conv.paso = 'pedir_hora';
@@ -303,6 +312,7 @@ async function procesarMensaje(sock, jid, texto) {
       var lista = barberos.map((b,i) => (i+1) + '️⃣ ' + b.nombre).join('\n');
       return enviar(sock, jid, '✂️ ¿Con que *barbero*?\n\n' + lista + '\n\n_(Numero o nombre)_');
     } catch(e) {
+      console.error('No se pudieron cargar los barberos:', e.response ? e.response.status + ' ' + JSON.stringify(e.response.data) : e.message);
       conv.datos.barberoId = ''; conv.datos.barberoNombre = 'Sin asignar';
       conv.paso = 'confirmar'; conversaciones.set(jid, conv);
       return mostrarConfirmacion(sock, jid, conv.datos);
@@ -635,3 +645,17 @@ iniciarPanel({
 estado.activo = leerActivoInicial();
 console.log(estado.activo ? '🟢 Bot activo: conectando a WhatsApp…' : '⚪ Bot apagado: actívalo desde la app de la barbería (WhatsApp).');
 iniciarBot().catch(console.error);
+
+// Diagnostico al arrancar: confirma a que barberia se conecta el bot y que ve en ella
+(async function diagnostico() {
+  try {
+    console.log('🔎 Diagnóstico: API_URL =', CONFIG.API_URL, '| usuario =', process.env.ADMIN_USER || 'admin (por defecto)');
+    var bs = await apiGet('/api/barberos');
+    console.log('🔎 Barberos que ve el bot:', Array.isArray(bs) ? bs.length + ' → ' + bs.map(function (b) { return b.nombre; }).join(', ') : 'respuesta rara: ' + String(bs).slice(0, 80));
+    var hoy = formatFecha(ahoraMX());
+    var cs = await apiGet('/api/citas?fecha=' + hoy);
+    console.log('🔎 Fecha de hoy (México):', hoy, '| citas hoy en el sistema:', Array.isArray(cs) ? cs.length : '?');
+  } catch (e) {
+    console.error('🔎 Diagnóstico FALLÓ:', e.response ? e.response.status + ' ' + JSON.stringify(e.response.data) : e.message);
+  }
+})();
