@@ -1,3 +1,9 @@
+/**
+ * VillanosBarber — Bot de WhatsApp
+ * Usa Baileys (WhatsApp Web Multi-Device) para recibir mensajes
+ * y agendar citas en el sistema via API REST.
+ */
+
 const { default: makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
 const axios  = require('axios');
@@ -15,6 +21,11 @@ try {
 } catch (e) { /* sin .env: se usan las variables del sistema */ }
 
 const { iniciarPanel } = require('./panel-qr');
+
+// Baileys a veces lanza errores sueltos (p. ej. "bad-request" al pedir reintento de un mensaje
+// que no se pudo descifrar). Sin esto Node cierra el programa y Render lo reinicia.
+process.on('unhandledRejection', function (e) { console.error('⚠️ Error no controlado (el bot sigue encendido):', (e && e.message) || e); });
+process.on('uncaughtException',  function (e) { console.error('⚠️ Excepción no controlada (el bot sigue encendido):', (e && e.message) || e); });
 
 // ── Configuración ────────────────────────────────────────────
 const CONFIG = {
@@ -452,7 +463,7 @@ async function iniciarBot() {
     logger: {
       level: 'silent',
       trace(){}, debug(){}, info(){}, warn(){},
-      error: console.error, fatal: console.error,
+      error(o, m) { if (typeof m === 'string' && /decrypt/i.test(m)) return; console.error(o, m); }, fatal: console.error,
       child(){ return this; }
     },
     browser: ['VillanosBarber', 'Chrome', '110.0'],
