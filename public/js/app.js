@@ -723,10 +723,19 @@ function editarCita(id) {
 
 async function eliminarCita(id) {
   if (!confirm('¿Cancelar esta cita?')) return;
-  await api('/api/citas/' + id, { method: 'DELETE' });
-  // Recargar mes
-  await cargarMesCalendario(mesCalendario.year, mesCalendario.month);
+  try {
+    await api('/api/citas/' + id, { method: 'DELETE' });
+  } catch (e) {
+    alert('No se pudo cancelar la cita: ' + e.message);
+    return;
+  }
+  // Quitarla de las listas que se pintan en pantalla (antes quedaba en citasHoy y seguia visible)
+  citasHoy = citasHoy.filter(function (c) { return c.id !== id; });
+  Object.keys(citasMes).forEach(function (f) {
+    citasMes[f] = citasMes[f].filter(function (c) { return c.id !== id; });
+  });
   if (vistaAgenda === 'dia') renderizarVistaDia(fechaAgenda);
+  else renderizarCalendario();
 }
 
 async function marcarLlegada(id) {
