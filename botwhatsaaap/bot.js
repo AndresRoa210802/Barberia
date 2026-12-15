@@ -111,6 +111,7 @@ function ahoraMX() {
   return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes());
 }
 
+var intentosInit = 0;   // reinicios seguidos por fallo de sincronizacion inicial
 var barberosCache = null, barberosCacheTime = 0;
 async function obtenerBarberos() {
   var ahora = Date.now();
@@ -463,7 +464,22 @@ async function iniciarBot() {
     logger: {
       level: 'silent',
       trace(){}, debug(){}, info(){}, warn(){},
-      error(o, m) { if (typeof m === 'string' && /decrypt/i.test(m)) return; console.error(o, m); }, fatal: console.error,
+      error(o, m) {
+        if (typeof m === 'string' && /decrypt/i.test(m)) return;
+        // Tras reconectar, si falla la sincronizacion inicial la conexion queda "viva" pero sin recibir
+        // mensajes (el bot parece conectado y no contesta). Se reinicia la conexion, maximo 3 veces seguidas.
+        if (typeof m === 'string' && /init queries/i.test(m)) {
+          console.error('⚠️ Falló la sincronización inicial de WhatsApp.');
+          if (intentosInit < 3 && estado.activo) {
+            intentosInit++;
+            console.log('🔄 Reiniciando la conexión (' + intentosInit + '/3) para que vuelva a recibir mensajes...');
+            var s = sockActual;
+            setTimeout(function () { try { if (s && s === sockActual) s.end(new Error('init-queries')); } catch (e) {} }, 1500);
+          }
+          return;
+        }
+        console.error(o, m);
+      }, fatal: console.error,
       child(){ return this; }
     },
     browser: ['VillanosBarber', 'Chrome', '110.0'],
@@ -528,6 +544,7 @@ async function iniciarBot() {
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    intentosInit = 0;   // llegan mensajes: la conexión funciona
     if (type !== 'notify') return;
     for (var msg of messages) {
       if (msg.key.fromMe) continue;
