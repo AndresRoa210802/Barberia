@@ -318,16 +318,14 @@ async function procesarMensaje(sock, jid, texto) {
       var barberos = await obtenerBarberos();
       if (!barberos.length) {
         conv.datos.barberoId = ''; conv.datos.barberoNombre = 'Cualquier barbero';
-        conv.paso = 'confirmar'; conversaciones.set(jid, conv);
-        return mostrarConfirmacion(sock, jid, conv.datos);
+        return pasarAConfirmacion(sock, jid, conv);
       }
       var lista = barberos.map((b,i) => (i+1) + '️⃣ ' + b.nombre).join('\n');
       return enviar(sock, jid, '✂️ ¿Con que *barbero*?\n\n' + lista + '\n\n_(Numero o nombre)_');
     } catch(e) {
       console.error('No se pudieron cargar los barberos:', e.response ? e.response.status + ' ' + JSON.stringify(e.response.data) : e.message);
       conv.datos.barberoId = ''; conv.datos.barberoNombre = 'Sin asignar';
-      conv.paso = 'confirmar'; conversaciones.set(jid, conv);
-      return mostrarConfirmacion(sock, jid, conv.datos);
+      return pasarAConfirmacion(sock, jid, conv);
     }
   }
 
@@ -345,13 +343,35 @@ async function procesarMensaje(sock, jid, texto) {
       var lista = barberos.map((b,i) => (i+1) + '️⃣ ' + b.nombre).join('\n');
       return enviar(sock, jid, 'No reconoci ese nombre 😅\n\nElige:\n' + lista);
     }
-    conv.paso = 'confirmar'; conversaciones.set(jid, conv);
-    return mostrarConfirmacion(sock, jid, conv.datos);
+    return pasarAConfirmacion(sock, jid, conv);
+  }
+
+  // El horario pedido estaba ocupado: el cliente elige uno de los libres (numero) o escribe otra hora
+  if (conv.paso === 'elegir_horario') {
+    if (/otro d[ií]a|otra fecha|cambiar (la )?fecha/i.test(texto)) {
+      conv.paso = 'pedir_fecha'; conversaciones.set(jid, conv);
+      return enviar(sock, jid, '📅 ¿Para que *fecha*?\n\n• _hoy_\n• _manana_\n• _lunes_, _martes_...\n• _5 de diciembre_');
+    }
+    var opc = conv.datos.opciones || [];
+    var nuevaHora = null;
+    if (/^\d+$/.test(texto) && parseInt(texto) >= 1 && parseInt(texto) <= opc.length) nuevaHora = opc[parseInt(texto) - 1];
+    else nuevaHora = parsearHora(texto);
+    if (!nuevaHora) return enviar(sock, jid, 'No entendi 😅 Elige el *numero* de la lista o escribe otra hora (ej. _5pm_).\nTambien puedes escribir _otro dia_.');
+    var nh = parseInt(nuevaHora.split(':')[0]);
+    if (nh < 7 || nh >= 21) return enviar(sock, jid, 'Horario: 7am a 9pm ⏰\n¿Que hora dentro de ese rango?');
+    conv.datos.hora = nuevaHora;
+    return pasarAConfirmacion(sock, jid, conv);
   }
 
   if (conv.paso === 'confirmar') {
     if (/si|sí|ok|listo|confirmo|correcto|dale|va|yes/i.test(texto)) {
       try {
+        // Volver a revisar justo antes de guardar: otra persona pudo tomar ese horario mientras confirmaba
+        var barbRev = [];
+        try { barbRev = await obtenerBarberos(); } catch (e) {}
+        var rev = await revisarHorario(conv.datos, barbRev).catch(function () { return { ok: true }; });
+        if (!rev.ok) return ofrecerHorarios(sock, jid, conv, rev, true);
+
         // Extraer teléfono del JID
         var telRaw = jid.split('@')[0].replace(/\D/g,'');
         var tel = telRaw.length > 10 ? telRaw.slice(-10) : telRaw;
@@ -376,6 +396,7 @@ async function procesarMensaje(sock, jid, texto) {
           '📅 ' + formatFechaBonita(conv.datos.fecha) + '\n' +
           '⏰ ' + h12 + ':' + mm + ' ' + p + '\n' +
           (conv.datos.barberoNombre !== 'Cualquier barbero' ? '✂️ ' + conv.datos.barberoNombre + '\n' : '') +
+          '\n📌 *Llega 15 minutos antes* de tu hora, por favor.\n' +
           '\n🎴 Tu tarjeta de lealtad:\n' + urlTarjeta +
           '\n\n¡Te esperamos! 😊'
         );
@@ -396,6 +417,100 @@ async function procesarMensaje(sock, jid, texto) {
   return enviar(sock, jid, '💈 *VillanosBarber*\n\n1️⃣ Agendar cita\n2️⃣ Ver mis citas\n3️⃣ Tarjeta de lealtad');
 }
 
+// ── Disponibilidad de horarios ───────────────────────────────
+// Cada cita ocupa 1 hora del barbero. Dos citas se empalman si empiezan con menos de 1 hora de diferencia.
+var DURACION_CITA_MIN = 60;
+var PRIMERA_HORA = 7, ULTIMA_HORA_INICIO = 20;   // horario 7am-9pm: la ultima cita empieza a las 8pm
+
+function aMinutos(hhmm) { var p = String(hhmm || '').split(':'); return parseInt(p[0]) * 60 + (parseInt(p[1]) || 0); }
+function deMinutos(m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+function horaBonita(hhmm) {
+  var hh = Math.floor(aMinutos(hhmm) / 60), mm = String(aMinutos(hhmm) % 60).padStart(2, '0');
+  return (hh > 12 ? hh - 12 : (hh || 12)) + ':' + mm + ' ' + (hh >= 12 ? 'pm' : 'am');
+}
+function yaPaso(fecha, minutos) {
+  var ahora = ahoraMX();
+  return fecha === formatFecha(ahora) && minutos <= ahora.getHours() * 60 + ahora.getMinutes();
+}
+function barberoLibre(citas, barberoId, minutos) {
+  return !citas.some(function (c) {
+    if (barberoId && String(c.barberoId || '') !== String(barberoId)) return false;
+    return Math.abs(aMinutos(c.hora) - minutos) < DURACION_CITA_MIN;
+  });
+}
+
+// ¿Esta libre la hora pedida? Si no, devuelve los horarios libres (en punto) mas cercanos.
+async function revisarHorario(datos, barberos) {
+  var lista = await apiGet('/api/citas?fecha=' + datos.fecha);
+  var citas = (Array.isArray(lista) ? lista : []).filter(function (c) { return c.estado !== 'cancelado' && c.hora; });
+  var min = aMinutos(datos.hora);
+
+  // Devuelve quien atenderia a esa hora (o null si no hay nadie libre)
+  function quienLibre(m) {
+    if (yaPaso(datos.fecha, m)) return null;
+    if (datos.barberoId) return barberoLibre(citas, datos.barberoId, m) ? { id: datos.barberoId, nombre: datos.barberoNombre } : null;
+    if (barberos && barberos.length) {
+      for (var i = 0; i < barberos.length; i++) {
+        var id = barberos[i]._id || barberos[i].id;
+        if (barberoLibre(citas, id, m)) return { id: id, nombre: barberos[i].nombre };
+      }
+      return null;
+    }
+    return barberoLibre(citas, '', m) ? { id: '', nombre: datos.barberoNombre } : null;
+  }
+
+  var libre = quienLibre(min);
+  if (libre) return { ok: true, barbero: libre };
+
+  var libres = [];
+  for (var m = PRIMERA_HORA * 60; m <= ULTIMA_HORA_INICIO * 60; m += 60) {
+    if (m !== min && quienLibre(m)) libres.push(deMinutos(m));
+  }
+  libres.sort(function (a, b) { return Math.abs(aMinutos(a) - min) - Math.abs(aMinutos(b) - min); });
+  libres = libres.slice(0, 6).sort();
+  return { ok: false, libres: libres, pasada: yaPaso(datos.fecha, min) };
+}
+
+async function ofrecerHorarios(sock, jid, conv, r, seOcupo) {
+  var d = conv.datos;
+  var con = (d.barberoId && d.barberoNombre) ? ' con *' + d.barberoNombre + '*' : '';
+  if (!r.libres.length) {
+    conv.paso = 'pedir_fecha'; conversaciones.set(jid, conv);
+    return enviar(sock, jid, '😕 Ese dia ya no hay horarios libres' + con + '.\n\n📅 ¿Quieres otra *fecha*? (ej. _manana_, _lunes_)');
+  }
+  conv.paso = 'elegir_horario';
+  conv.datos.opciones = r.libres;
+  conversaciones.set(jid, conv);
+  var motivo = r.pasada ? 'Esa hora (*' + horaBonita(d.hora) + '*) ya paso ⏳'
+                        : (seOcupo ? 'Ese horario (*' + horaBonita(d.hora) + '*) se acaba de ocupar 😕'
+                                   : 'A las *' + horaBonita(d.hora) + '* ya esta ocupado' + con + ' 😕');
+  var lista = r.libres.map(function (h, i) { return (i + 1) + '️⃣ ' + horaBonita(h); }).join('\n');
+  return enviar(sock, jid,
+    motivo + '\n\n✅ Horarios libres' + con + ':\n' + lista +
+    '\n\nResponde con el *numero* o escribe otra hora.\n_Cada cita dura 1 hora._\nSi prefieres otro dia, escribe *otro dia*.');
+}
+
+// Revisa que la hora este libre; si lo esta muestra el resumen, si no ofrece otras horas
+async function pasarAConfirmacion(sock, jid, conv) {
+  var barberos = [];
+  try { barberos = await obtenerBarberos(); } catch (e) {}
+  var r;
+  try {
+    r = await revisarHorario(conv.datos, barberos);
+  } catch (e) {
+    // Si no se pudo consultar la agenda no se bloquea la cita
+    console.error('No se pudo revisar la disponibilidad:', e.response ? e.response.status : e.message);
+    r = { ok: true };
+  }
+  if (!r.ok) return ofrecerHorarios(sock, jid, conv, r, false);
+  // "Cualquier barbero": se asigna el primero que este libre a esa hora
+  if (r.barbero && r.barbero.id && !conv.datos.barberoId) {
+    conv.datos.barberoId = r.barbero.id; conv.datos.barberoNombre = r.barbero.nombre;
+  }
+  conv.paso = 'confirmar'; conversaciones.set(jid, conv);
+  return mostrarConfirmacion(sock, jid, conv.datos);
+}
+
 async function mostrarConfirmacion(sock, jid, datos) {
   var partes = datos.hora.split(':');
   var hh = parseInt(partes[0]), mm = partes[1];
@@ -406,7 +521,8 @@ async function mostrarConfirmacion(sock, jid, datos) {
     '👤 *' + datos.nombre + '*\n' +
     '📅 ' + formatFechaBonita(datos.fecha) + '\n' +
     '⏰ ' + h12 + ':' + mm + ' ' + p + '\n' +
-    '✂️ ' + (datos.barberoNombre || 'Sin asignar') + '\n\n' +
+    '✂️ ' + (datos.barberoNombre || 'Sin asignar') + '\n' +
+    '🕐 Duracion: 1 hora\n\n' +
     '¿Todo bien? Escribe *Si* para confirmar o *No* para cambiar.'
   );
 }
