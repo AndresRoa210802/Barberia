@@ -865,7 +865,7 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
 ════════════════════════════════════════════════════════ -->
 <div id="pantalla-walkin" class="pantalla oculto">
   <div class="pantalla-header">
-    <span class="pantalla-titulo">⚡ Registro Sin Cita</span>
+    <span class="pantalla-titulo">⚡ Registro Walk-in</span>
   </div>
   <div class="walkin-form">
     <h2>💈 Cliente llegó sin cita</h2>
@@ -921,11 +921,11 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
   <div class="config-seccion">
     <h3>✂️ Barberos</h3>
     <ul id="lista-barberos" class="lista-cards" style="margin-bottom:16px"></ul>
-    <button class="btn-accion" onclick="nuevoBarbero()">+ Agregar barbero</button>
+    <button class="btn-accion" data-solo-admin hidden onclick="nuevoBarbero()">+ Agregar barbero</button>
   </div>
 
   <!-- Negocio -->
-  <div class="config-seccion">
+  <div class="config-seccion" data-solo-admin hidden>
     <h3>🏪 Datos del negocio</h3>
     <div class="form-grupo">
       <label>Nombre del negocio</label>
@@ -934,6 +934,15 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
     <div class="form-grupo">
       <label>Teléfono WhatsApp del negocio</label>
       <input id="cfg-telefono" type="tel" placeholder="52 491 123 4567">
+    </div>
+    <div class="form-grupo">
+      <label>🕐 Horario de atención (el bot no agenda fuera de este horario)</label>
+      <div style="display:flex; gap:10px; align-items:center">
+        <input id="cfg-apertura" type="time" value="09:00" style="flex:1">
+        <span>a</span>
+        <input id="cfg-cierre" type="time" value="20:00" style="flex:1">
+      </div>
+      <small style="color:var(--texto2)">Cada cita dura 1 hora, así que la última empieza una hora antes de cerrar.</small>
     </div>
     <div class="form-grupo">
       <label>CallMeBot API Key (avisos a barberos)</label>
@@ -956,7 +965,7 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
   </div>
 
   <!-- Cambiar contraseña admin -->
-  <div class="config-seccion">
+  <div class="config-seccion" data-solo-admin hidden>
     <h3>🔒 Contraseña de admin</h3>
     <div class="form-grupo">
       <label>Nueva contraseña</label>
@@ -1052,6 +1061,10 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
         <label>Notas</label>
         <textarea id="cliente-notas" rows="2" placeholder="Preferencias, estilo…"></textarea>
       </div>
+      <div class="form-grupo" data-solo-admin hidden>
+        <label>Barbero del cliente</label>
+        <select id="cliente-barbero"><option value="">Sin asignar</option></select>
+      </div>
     </div>
     <div class="modal-footer">
       <button class="btn-secundario" onclick="cerrarModal('modal-cliente')">Cancelar</button>
@@ -1090,6 +1103,10 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
       <div class="form-grupo">
         <label>Color en agenda</label>
         <input id="barbero-color" type="color" value="#3b82f6" style="height:40px; padding:4px">
+      </div>
+      <div class="form-grupo">
+        <label>Color de la tarjeta de lealtad de tus clientes</label>
+        <input id="barbero-color-tarjeta" type="color" value="#d4a853" style="height:40px; padding:4px">
       </div>
     </div>
     <div class="modal-footer">
@@ -1306,6 +1323,8 @@ async function cargarConfig() {
     document.getElementById('cfg-nombre').value    = cfg.negocio?.nombre || cfg.negocioNombre || '';
     document.getElementById('cfg-telefono').value  = cfg.negocio?.telefono || '';
     document.getElementById('cfg-callmebot').value = '';  // nunca se muestra
+    document.getElementById('cfg-apertura').value  = (cfg.horario && cfg.horario.apertura) || '09:00';
+    document.getElementById('cfg-cierre').value    = (cfg.horario && cfg.horario.cierre)   || '20:00';
   } catch(e) {}
   renderizarSelectBarberos();
 }
@@ -1313,9 +1332,13 @@ async function cargarConfig() {
 async function guardarConfig() {
   var nombre    = document.getElementById('cfg-nombre').value.trim();
   var telefono  = document.getElementById('cfg-telefono').value.trim();
+  var apertura  = document.getElementById('cfg-apertura').value;
+  var cierre    = document.getElementById('cfg-cierre').value;
+  if (!apertura || !cierre) return alert('Escribe la hora de apertura y la de cierre');
+  if (cierre <= apertura) return alert('La hora de cierre debe ser después de la de apertura');
   await api('/api/config', {
     method: 'PUT',
-    body: JSON.stringify({ negocio: { nombre, telefono } })
+    body: JSON.stringify({ negocio: { nombre, telefono }, horario: { apertura, cierre } })
   });
   alert('✅ Configuración guardada');
 }

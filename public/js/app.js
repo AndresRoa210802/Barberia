@@ -162,7 +162,7 @@ function renderizarSelectBarberos() {
       <span class="tel-gris">${b.telefono||''}</span>
       <div class="acciones-item">
         <button onclick="editarBarbero('${b.id}')">✏️</button>
-        <button onclick="eliminarBarbero('${b.id}')">🗑️</button>
+        ${sesionUsuario && sesionUsuario.rol === 'admin' ? `<button onclick="eliminarBarbero('${b.id}')">🗑️</button>` : ''}
       </div>`;
     ul.appendChild(li);
   });
@@ -175,8 +175,9 @@ async function guardarBarbero() {
   var usuario = document.getElementById('barbero-usuario').value.trim();
   var pass    = document.getElementById('barbero-pass').value;
   var color   = document.getElementById('barbero-color').value;
+  var colorTarjeta = document.getElementById('barbero-color-tarjeta').value;
   if (!nombre) return alert('Escribe el nombre del barbero');
-  var payload = { nombre, telefono: tel, usuario, color };
+  var payload = { nombre, telefono: tel, usuario, color, colorTarjeta };
   if (pass) payload.password = pass;
   if (id) {
     await api('/api/barberos/' + id, { method: 'PUT', body: JSON.stringify(payload) });
@@ -196,6 +197,7 @@ function editarBarbero(id) {
   document.getElementById('barbero-usuario').value  = b.usuario  || '';
   document.getElementById('barbero-pass').value     = '';
   document.getElementById('barbero-color').value    = b.color || '#3b82f6';
+  document.getElementById('barbero-color-tarjeta').value = b.colorTarjeta || '#d4a853';
   abrirModal('modal-barbero');
 }
 
@@ -212,6 +214,7 @@ function nuevoBarbero() {
   document.getElementById('barbero-usuario').value = '';
   document.getElementById('barbero-pass').value    = '';
   document.getElementById('barbero-color').value   = '#3b82f6';
+  document.getElementById('barbero-color-tarjeta').value = '#d4a853';
   abrirModal('modal-barbero');
 }
 
@@ -220,6 +223,12 @@ async function cargarClientes(q) {
   var url = '/api/clientes' + (q ? '?q=' + encodeURIComponent(q) : '');
   clientesList = await api(url);
   renderizarClientes();
+}
+
+function nombreBarberoDe(c) {
+  if (!sesionUsuario || sesionUsuario.rol !== 'admin' || !c.barberoId) return '';
+  var b = barberosList.find(function (x) { return x.id === c.barberoId; });
+  return b ? '<span class="tel-gris"><span class="dot-color" style="background:' + (b.color || '#3b82f6') + '"></span> ' + b.nombre + '</span>' : '';
 }
 
 function renderizarClientes() {
@@ -237,6 +246,7 @@ function renderizarClientes() {
       <div class="cliente-info">
         <strong>${c.nombre}</strong>
         <span class="tel-gris">${c.telefono||''}</span>
+        ${nombreBarberoDe(c)}
       </div>
       <div class="acciones-item">
         <button class="btn-sello" onclick="abrirSellos('${c.id}', '${c.nombre.replace(/'/g,"\\'")}', '${c.telefono||''}')">💈 Sellos</button>
@@ -254,6 +264,8 @@ async function guardarCliente() {
   var notas  = document.getElementById('cliente-notas').value.trim();
   if (!nombre) return alert('Escribe el nombre del cliente');
   var payload = { nombre, telefono: tel, notas };
+  var selB = document.getElementById('cliente-barbero');
+  if (selB && sesionUsuario && sesionUsuario.rol === 'admin') payload.barberoId = selB.value || null;
   if (id) {
     await api('/api/clientes/' + id, { method: 'PUT', body: JSON.stringify(payload) });
   } else {
@@ -270,7 +282,17 @@ function editarCliente(id) {
   document.getElementById('cliente-nombre').value = c.nombre;
   document.getElementById('cliente-tel').value    = c.telefono || '';
   document.getElementById('cliente-notas').value  = c.notas    || '';
+  llenarBarberoCliente(c.barberoId);
   abrirModal('modal-cliente');
+}
+
+// Solo el admin ve este selector: asigna el cliente a un barbero
+function llenarBarberoCliente(valor) {
+  var sel = document.getElementById('cliente-barbero');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">Sin asignar</option>' +
+    barberosList.map(function (b) { return '<option value="' + b.id + '">' + b.nombre + '</option>'; }).join('');
+  sel.value = valor || '';
 }
 
 async function eliminarCliente(id) {
@@ -284,6 +306,7 @@ function nuevoCliente() {
   document.getElementById('cliente-nombre').value = '';
   document.getElementById('cliente-tel').value    = '';
   document.getElementById('cliente-notas').value  = '';
+  llenarBarberoCliente('');
   abrirModal('modal-cliente');
 }
 
@@ -562,6 +585,20 @@ async function seleccionarDiaCalendario(fecha) {
   }
 }
 
+function htmlTarjetaCita(c) {
+  var estadoClass = 'estado-' + (c.estado || 'pendiente');
+  return `<div class="tarjeta-cita ${estadoClass}">
+    <div class="cita-hora">${c.hora}</div>
+    <div class="cita-cliente">${c.clienteNombre}</div>
+    <div class="cita-servicio">${c.servicio||''}</div>
+    <div class="cita-acciones">
+      <button onclick="marcarLlegada('${c.id}')" title="Llegó">✅</button>
+      <button onclick="editarCita('${c.id}')" title="Editar">✏️</button>
+      <button onclick="eliminarCita('${c.id}')" title="Cancelar">🗑️</button>
+    </div>
+  </div>`;
+}
+
 function renderizarVistaDia(fecha) {
   var contenedor = document.getElementById('columnas-agenda');
   if (!contenedor) return;
@@ -604,22 +641,22 @@ function renderizarVistaDia(fecha) {
       if (!citas.length) {
         html += '<p class="sin-citas">Sin citas</p>';
       } else {
-        citas.sort((a,b) => a.hora > b.hora ? 1 : -1).forEach(c => {
-          var estadoClass = 'estado-' + (c.estado || 'pendiente');
-          html += `<div class="tarjeta-cita ${estadoClass}">
-            <div class="cita-hora">${c.hora}</div>
-            <div class="cita-cliente">${c.clienteNombre}</div>
-            <div class="cita-servicio">${c.servicio||''}</div>
-            <div class="cita-acciones">
-              <button onclick="marcarLlegada('${c.id}')" title="Llegó">✅</button>
-              <button onclick="editarCita('${c.id}')" title="Editar">✏️</button>
-              <button onclick="eliminarCita('${c.id}')" title="Cancelar">🗑️</button>
-            </div>
-          </div>`;
-        });
+        citas.sort((a,b) => a.hora > b.hora ? 1 : -1).forEach(c => { html += htmlTarjetaCita(c); });
       }
       html += '</div>'; // col-barbero
     });
+
+    // Citas que no pertenecen a ningun barbero de la lista (sin asignar, o de un barbero que ya no existe).
+    // Antes no se dibujaban en ninguna columna y parecia que la cita no se habia guardado.
+    if (!barberoFiltro) {
+      var huerfanas = citasHoy.filter(c => !barberosList.some(b => b.id === c.barberoId));
+      if (huerfanas.length) {
+        html += `<div class="col-barbero" style="border-top:3px solid #9a9a9a">
+          <div class="col-header"><span class="dot-color" style="background:#9a9a9a"></span>Sin barbero asignado</div>`;
+        huerfanas.sort((a,b) => a.hora > b.hora ? 1 : -1).forEach(c => { html += htmlTarjetaCita(c); });
+        html += '</div>';
+      }
+    }
   }
 
   html += `</div></div>`;
