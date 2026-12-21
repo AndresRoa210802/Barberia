@@ -63,6 +63,17 @@ function leerActivoInicial() {
   return fs.existsSync(path.join(CONFIG.AUTH_DIR, 'creds.json'));
 }
 
+// ── Contactos conocidos: telefono (10 digitos) → JID con el que nos escribio ──
+// Sirve para avisar a los barberos: WhatsApp solo deja escribir seguro a quien ya nos escribio.
+const ARCHIVO_CONTACTOS = path.join(path.resolve(CONFIG.AUTH_DIR, '..'), 'contactos.json');
+var contactos = {};
+try { contactos = JSON.parse(fs.readFileSync(ARCHIVO_CONTACTOS, 'utf8')) || {}; } catch (e) {}
+function recordarContacto(tel10, jid) {
+  if (!tel10 || tel10.length !== 10 || !jid || contactos[tel10] === jid) return;
+  contactos[tel10] = jid;
+  try { fs.writeFileSync(ARCHIVO_CONTACTOS, JSON.stringify(contactos)); } catch (e) {}
+}
+
 // ── Estado de conversaciones ─────────────────────────────────
 const conversaciones = new Map();
 
@@ -304,7 +315,7 @@ async function procesarMensaje(sock, jid, texto) {
     conv.paso = 'pedir_hora';
     conversaciones.set(jid, conv);
     var horPide = await obtenerHorario();
-    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n_Atendemos de ' + textoHorario(horPide) + '_\n\nEjemplos: _10am_, _2pm_, _3:30pm_, _15:00_');
+    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n_Atendemos de ' + textoHorario(horPide) + '_\n\nEjemplos: _11am_, _2pm_, _3:30pm_, _15:00_');
   }
 
   if (conv.paso === 'pedir_hora') {
@@ -767,6 +778,11 @@ async function iniciarBot() {
         }
       }
 
+      try {
+        var numReal = ((msg.key.senderPn || '').split('@')[0] || (jidRaw.endsWith('@s.whatsapp.net') ? jidRaw.split('@')[0] : '')).replace(/\D/g, '');
+        if (numReal.length >= 10) recordarContacto(numReal.slice(-10), jidRaw);
+      } catch (e) {}
+
       var texto =
         msg.message?.conversation ||
         msg.message?.extendedTextMessage?.text || '';
@@ -859,6 +875,7 @@ async function enviarATelefono(telefono, mensaje) {
   var diez = d.slice(-10);                       // los 10 digitos del numero, sin lada de pais
   var variantes = ['521' + diez, '52' + diez];   // Mexico: con y sin el 1 de celular
   var jids = [];
+  if (contactos[diez]) jids.push(contactos[diez]);   // el JID con el que ya nos escribio: el mas seguro
   for (var i = 0; i < variantes.length; i++) {
     try {
       var r = await sockActual.onWhatsApp(variantes[i]);
@@ -877,7 +894,7 @@ async function enviarATelefono(telefono, mensaje) {
       console.log('⚠️ No se pudo enviar a ' + jids[k] + ': ' + (e.message || e));
     }
   }
-  throw new Error('WhatsApp rechazo el numero (' + (ultimo && ultimo.message || 'error') + '). Probado: ' + jids.join(', '));
+  throw new Error('WhatsApp rechazo el numero ' + diez + ' (' + (ultimo && ultimo.message || 'error') + '). Pidele al barbero que le escriba "hola" al bot desde ese WhatsApp y revisa que el numero sea correcto.');
 }
 
 iniciarPanel({
