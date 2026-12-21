@@ -279,9 +279,9 @@ async function procesarMensaje(sock, jid, texto) {
     if (/1|agenda|agendar|cita|corte|reserva|quiero/i.test(texto)) {
       conv.paso = 'pedir_nombre';
       conversaciones.set(jid, conv);
-      return enviar(sock, jid, '✂️ ¡Con gusto te agendo!\n\n¿A que *nombre* la registramos?');
+      return enviar(sock, jid, (await avisoCerrado()) + '✂️ ¡Con gusto te agendo!\n\n¿A que *nombre* la registramos?');
     }
-    if (/2|mis citas|tengo cita/i.test(texto)) return enviar(sock, jid, '📅 Escribenos y te confirmamos tus citas.');
+    if (/2|mis citas|tengo cita/i.test(texto)) return enviar(sock, jid, (await avisoCerrado()) + '📅 Escribenos y te confirmamos tus citas.');
     if (/3|tarjeta|sello|puntos|lealtad/i.test(texto)) return enviarTarjeta(sock, jid);
     return enviar(sock, jid, (await avisoCerrado()) + '💈 *¡Bienvenido a VillanosBarber!* 💈\n\n¿En que te puedo ayudar?\n\n1️⃣ Agendar una cita\n2️⃣ Ver mis citas\n3️⃣ Mi tarjeta de lealtad\n\nEscribe el numero 😊');
   }
@@ -439,6 +439,7 @@ async function obtenerHorario() {
     if (horarioCache) return horarioCache;
   }
   horarioCache = h; horarioCacheTime = Date.now();
+  console.log('🕐 Horario de atencion en uso: ' + h.apertura + ' a ' + h.cierre);
   return h;
 }
 // La cita (1 hora) debe empezar desde la apertura y terminar a mas tardar al cierre
@@ -853,19 +854,30 @@ if (!process.env.BOT_KEY) {
 // Envía un mensaje a un número cualquiera (recordatorios a barberos)
 async function enviarATelefono(telefono, mensaje) {
   if (!estado.conectado || !sockActual) throw new Error('El bot no está conectado a WhatsApp');
-  let d = String(telefono).replace(/\D/g, '');
-  if (d.length === 10) d = '52' + d;
-  let cand = [d];
-  if (/^52\d{10}$/.test(d)) cand = ['521' + d.slice(2), d];
-  else if (/^521\d{10}$/.test(d)) cand = [d, '52' + d.slice(3)];
-  let jid = cand[0] + '@s.whatsapp.net';
-  for (const c of cand) {
+  var d = String(telefono).replace(/\D/g, '');
+  if (d.length < 10) throw new Error('El telefono "' + telefono + '" tiene menos de 10 digitos');
+  var diez = d.slice(-10);                       // los 10 digitos del numero, sin lada de pais
+  var variantes = ['521' + diez, '52' + diez];   // Mexico: con y sin el 1 de celular
+  var jids = [];
+  for (var i = 0; i < variantes.length; i++) {
     try {
-      const r = await sockActual.onWhatsApp(c);
-      if (r && r[0] && r[0].exists) { jid = r[0].jid; break; }
-    } catch (e) {}
+      var r = await sockActual.onWhatsApp(variantes[i]);
+      if (r && r[0] && r[0].exists && jids.indexOf(r[0].jid) < 0) jids.push(r[0].jid);
+    } catch (e) { console.log('⚠️ onWhatsApp(' + variantes[i] + ') fallo: ' + (e.message || e)); }
   }
-  await sockActual.sendMessage(jid, { text: mensaje });
+  variantes.forEach(function (v) { var j = v + '@s.whatsapp.net'; if (jids.indexOf(j) < 0) jids.push(j); });
+  var ultimo = null;
+  for (var k = 0; k < jids.length; k++) {
+    try {
+      await sockActual.sendMessage(jids[k], { text: mensaje });
+      console.log('📨 Mensaje a barbero enviado a ' + jids[k]);
+      return;
+    } catch (e) {
+      ultimo = e;
+      console.log('⚠️ No se pudo enviar a ' + jids[k] + ': ' + (e.message || e));
+    }
+  }
+  throw new Error('WhatsApp rechazo el numero (' + (ultimo && ultimo.message || 'error') + '). Probado: ' + jids.join(', '));
 }
 
 iniciarPanel({
