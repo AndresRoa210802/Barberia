@@ -162,6 +162,7 @@ function iniciarPanel(opts) {
   const onReconectar = opts.onReconectar || function () {};
   const onActivar   = opts.onActivar   || function () {};
   const onDetener   = opts.onDetener   || function () {};
+  const onEnviar    = opts.onEnviar    || null;   // async (telefono, mensaje) para avisos a barberos
   const key         = opts.key || '';   // clave para que el servidor de la barbería controle el bot
 
   // Frena a quien intente adivinar la contraseña: 10 fallos / 15 min por IP
@@ -259,6 +260,37 @@ function iniciarPanel(opts) {
         };
         res.writeHead(200, cabeceras({ 'Content-Type': 'application/json' }));
         return res.end(JSON.stringify(body));
+      }
+
+      // Envío de un mensaje (solo servidor a servidor, con clave): recordatorios a barberos
+      if (req.method === 'POST' && ruta === '/enviar') {
+        if (!porClave(req) || !onEnviar) {
+          res.writeHead(403, cabeceras({ 'Content-Type': 'application/json' }));
+          return res.end('{"ok":false,"error":"Prohibido"}');
+        }
+        let cuerpo = '';
+        let grande = false;
+        await new Promise(function (ok) {
+          req.on('data', function (c) { cuerpo += c; if (cuerpo.length > 5000) { grande = true; req.destroy(); ok(); } });
+          req.on('end', ok);
+          req.on('error', ok);
+        });
+        if (grande) return;
+        let datos = {};
+        try { datos = JSON.parse(cuerpo || '{}'); } catch (e) {}
+        const tel = String(datos.telefono || ''), msg = String(datos.mensaje || '').slice(0, 1500);
+        if (!tel || !msg) {
+          res.writeHead(400, cabeceras({ 'Content-Type': 'application/json' }));
+          return res.end('{"ok":false,"error":"Faltan telefono o mensaje"}');
+        }
+        try {
+          await onEnviar(tel, msg);
+          res.writeHead(200, cabeceras({ 'Content-Type': 'application/json' }));
+          return res.end('{"ok":true}');
+        } catch (e) {
+          res.writeHead(503, cabeceras({ 'Content-Type': 'application/json' }));
+          return res.end(JSON.stringify({ ok: false, error: e.message || 'No se pudo enviar' }));
+        }
       }
 
       const acciones = {

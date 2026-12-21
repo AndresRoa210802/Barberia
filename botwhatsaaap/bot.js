@@ -121,7 +121,7 @@ async function obtenerBarberos() {
   return barberosCache;
 }
 
-async function obtenerOCrearCliente(nombre, telefono) {
+async function obtenerOCrearCliente(nombre, telefono, barberoId) {
   try {
     var clientes = await apiGet('/api/clientes?q=' + encodeURIComponent(nombre));
     var encontrado = clientes.find(c =>
@@ -130,7 +130,7 @@ async function obtenerOCrearCliente(nombre, telefono) {
     );
     if (encontrado) return encontrado;
   } catch(e) {}
-  return await apiPost('/api/clientes', { nombre, telefono });
+  return await apiPost('/api/clientes', { nombre, telefono, barberoId: barberoId || null });
 }
 
 async function crearCita(datos) {
@@ -272,7 +272,7 @@ async function procesarMensaje(sock, jid, texto) {
 
   if (['cancelar','cancel','salir','menu','inicio'].some(p => tl.includes(p))) {
     conversaciones.delete(jid);
-    return enviar(sock, jid, '💈 *VillanosBarber*\n\n¿En que te puedo ayudar?\n\n1️⃣ Agendar cita\n2️⃣ Ver mis citas\n3️⃣ Mi tarjeta de lealtad\n\nEscribe el numero 😊');
+    return enviar(sock, jid, (await avisoCerrado()) + '💈 *VillanosBarber*\n\n¿En que te puedo ayudar?\n\n1️⃣ Agendar cita\n2️⃣ Ver mis citas\n3️⃣ Mi tarjeta de lealtad\n\nEscribe el numero 😊');
   }
 
   if (conv.paso === 'inicio') {
@@ -283,7 +283,7 @@ async function procesarMensaje(sock, jid, texto) {
     }
     if (/2|mis citas|tengo cita/i.test(texto)) return enviar(sock, jid, '📅 Escribenos y te confirmamos tus citas.');
     if (/3|tarjeta|sello|puntos|lealtad/i.test(texto)) return enviarTarjeta(sock, jid);
-    return enviar(sock, jid, '💈 *¡Bienvenido a VillanosBarber!* 💈\n\n¿En que te puedo ayudar?\n\n1️⃣ Agendar una cita\n2️⃣ Ver mis citas\n3️⃣ Mi tarjeta de lealtad\n\nEscribe el numero 😊');
+    return enviar(sock, jid, (await avisoCerrado()) + '💈 *¡Bienvenido a VillanosBarber!* 💈\n\n¿En que te puedo ayudar?\n\n1️⃣ Agendar una cita\n2️⃣ Ver mis citas\n3️⃣ Mi tarjeta de lealtad\n\nEscribe el numero 😊');
   }
 
   if (conv.paso === 'pedir_nombre') {
@@ -303,14 +303,15 @@ async function procesarMensaje(sock, jid, texto) {
     conv.datos.fecha = fecha;
     conv.paso = 'pedir_hora';
     conversaciones.set(jid, conv);
-    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n\nEjemplos: _11am_, _2pm_, _3:30pm_, _15:00_');
+    var horPide = await obtenerHorario();
+    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n_Atendemos de ' + textoHorario(horPide) + '_\n\nEjemplos: _10am_, _2pm_, _3:30pm_, _15:00_');
   }
 
   if (conv.paso === 'pedir_hora') {
     var hora = parsearHora(texto);
     if (!hora) return enviar(sock, jid, 'No entendi la hora 😅\nIntenta: _10am_, _2:30pm_, _14:00_');
-    var hNum = parseInt(hora.split(':')[0]);
-    if (hNum < 7 || hNum >= 21) return enviar(sock, jid, 'Horario: 7am a 9pm ⏰\n¿Que hora dentro de ese rango?');
+    var horNeg = await obtenerHorario();
+    if (fueraDeHorario(hora, horNeg)) return enviar(sock, jid, mensajeHorario(horNeg));
     conv.datos.hora = hora;
     conv.paso = 'pedir_barbero';
     conversaciones.set(jid, conv);
@@ -357,8 +358,8 @@ async function procesarMensaje(sock, jid, texto) {
     if (/^\d+$/.test(texto) && parseInt(texto) >= 1 && parseInt(texto) <= opc.length) nuevaHora = opc[parseInt(texto) - 1];
     else nuevaHora = parsearHora(texto);
     if (!nuevaHora) return enviar(sock, jid, 'No entendi 😅 Elige el *numero* de la lista o escribe otra hora (ej. _5pm_).\nTambien puedes escribir _otro dia_.');
-    var nh = parseInt(nuevaHora.split(':')[0]);
-    if (nh < 7 || nh >= 21) return enviar(sock, jid, 'Horario: 7am a 9pm ⏰\n¿Que hora dentro de ese rango?');
+    var horNeg2 = await obtenerHorario();
+    if (fueraDeHorario(nuevaHora, horNeg2)) return enviar(sock, jid, mensajeHorario(horNeg2));
     conv.datos.hora = nuevaHora;
     return pasarAConfirmacion(sock, jid, conv);
   }
@@ -375,7 +376,7 @@ async function procesarMensaje(sock, jid, texto) {
         // Extraer teléfono del JID
         var telRaw = jid.split('@')[0].replace(/\D/g,'');
         var tel = telRaw.length > 10 ? telRaw.slice(-10) : telRaw;
-        var cliente = await obtenerOCrearCliente(conv.datos.nombre, tel);
+        var cliente = await obtenerOCrearCliente(conv.datos.nombre, tel, conv.datos.barberoId);
         await crearCita({
           clienteId: cliente._id || cliente.id,
           clienteNombre: conv.datos.nombre,
@@ -420,7 +421,36 @@ async function procesarMensaje(sock, jid, texto) {
 // ── Disponibilidad de horarios ───────────────────────────────
 // Cada cita ocupa 1 hora del barbero. Dos citas se empalman si empiezan con menos de 1 hora de diferencia.
 var DURACION_CITA_MIN = 60;
-var PRIMERA_HORA = 7, ULTIMA_HORA_INICIO = 20;   // horario 7am-9pm: la ultima cita empieza a las 8pm
+
+// Horario de atencion: se configura en la app (Config → Horario de atencion).
+// Si todavia no se ha configurado se usa 7am-9pm como antes.
+var horarioCache = null, horarioCacheTime = 0;
+async function obtenerHorario() {
+  if (horarioCache && Date.now() - horarioCacheTime < 2 * 60 * 1000) return horarioCache;
+  var h = { apertura: '07:00', cierre: '21:00' };
+  try {
+    var cfg = await apiGet('/api/config');
+    var ok = /^\d{1,2}:\d{2}$/;
+    if (cfg && cfg.horario && ok.test(cfg.horario.apertura || '') && ok.test(cfg.horario.cierre || '')) {
+      h = { apertura: cfg.horario.apertura, cierre: cfg.horario.cierre };
+    }
+  } catch (e) {
+    console.error('No se pudo leer el horario de atencion:', e.response ? e.response.status : e.message);
+    if (horarioCache) return horarioCache;
+  }
+  horarioCache = h; horarioCacheTime = Date.now();
+  return h;
+}
+// La cita (1 hora) debe empezar desde la apertura y terminar a mas tardar al cierre
+function fueraDeHorario(hhmm, h) {
+  var m = aMinutos(hhmm);
+  return m < aMinutos(h.apertura) || m + DURACION_CITA_MIN > aMinutos(h.cierre);
+}
+function textoHorario(h) { return horaBonita(h.apertura) + ' a ' + horaBonita(h.cierre); }
+function mensajeHorario(h) {
+  return 'Atendemos de *' + textoHorario(h) + '* ⏰\nLa ultima cita empieza a las *' +
+         horaBonita(deMinutos(aMinutos(h.cierre) - DURACION_CITA_MIN)) + '* (cada cita dura 1 hora).\n¿Que hora dentro de ese horario?';
+}
 
 function aMinutos(hhmm) { var p = String(hhmm || '').split(':'); return parseInt(p[0]) * 60 + (parseInt(p[1]) || 0); }
 function deMinutos(m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
@@ -437,6 +467,52 @@ function barberoLibre(citas, barberoId, minutos) {
     if (barberoId && String(c.barberoId || '') !== String(barberoId)) return false;
     return Math.abs(aMinutos(c.hora) - minutos) < DURACION_CITA_MIN;
   });
+}
+
+// Horas libres (en punto) de un dia: al menos un barbero libre. Si ya paso la hora, no se ofrecen.
+async function libresDelDia(fecha) {
+  var h = await obtenerHorario();
+  var lista = await apiGet('/api/citas?fecha=' + fecha);
+  var citas = (Array.isArray(lista) ? lista : []).filter(function (c) { return c.estado !== 'cancelado' && c.hora; });
+  var barberos = [];
+  try { barberos = await obtenerBarberos(); } catch (e) {}
+  var libres = [];
+  for (var m = aMinutos(h.apertura); m <= aMinutos(h.cierre) - DURACION_CITA_MIN; m += 60) {
+    if (yaPaso(fecha, m)) continue;
+    var libre = barberos.length
+      ? barberos.some(function (b) { return barberoLibre(citas, b._id || b.id, m); })
+      : barberoLibre(citas, '', m);
+    if (libre) libres.push(deMinutos(m));
+  }
+  return libres;
+}
+
+// Si el negocio esta cerrado en este momento, texto de aviso con los horarios libres (hoy si aun no abre, o manana)
+async function avisoCerrado() {
+  try {
+    var h = await obtenerHorario();
+    var ahora = ahoraMX();
+    var m = ahora.getHours() * 60 + ahora.getMinutes();
+    if (m >= aMinutos(h.apertura) && m < aMinutos(h.cierre)) return '';   // abierto
+    var cuando = 'hoy', fecha = formatFecha(ahora);
+    if (m >= aMinutos(h.cierre)) {
+      var man = ahoraMX(); man.setDate(man.getDate() + 1);
+      cuando = 'manana'; fecha = formatFecha(man);
+    }
+    var libres = await libresDelDia(fecha);
+    var txt = '🕐 Por el momento *no estamos abiertos*. Atendemos de *' + textoHorario(h) + '*.\n\n' +
+              '😊 Pero puedes *agendar tu cita desde ahora*.\n';
+    if (libres.length) {
+      txt += '📅 Horarios disponibles ' + cuando + ' (' + formatFechaBonita(fecha) + '):\n' +
+             libres.slice(0, 8).map(function (x) { return '• ' + horaBonita(x); }).join('\n') + '\n';
+    } else {
+      txt += '📅 Ya no hay horarios libres ' + cuando + '; al agendar puedes elegir otro dia.\n';
+    }
+    return txt + '\n';
+  } catch (e) {
+    console.error('No se pudo armar el aviso de cerrado:', e.response ? e.response.status : e.message);
+    return '';
+  }
 }
 
 // ¿Esta libre la hora pedida? Si no, devuelve los horarios libres (en punto) mas cercanos.
@@ -463,7 +539,8 @@ async function revisarHorario(datos, barberos) {
   if (libre) return { ok: true, barbero: libre };
 
   var libres = [];
-  for (var m = PRIMERA_HORA * 60; m <= ULTIMA_HORA_INICIO * 60; m += 60) {
+  var hor = await obtenerHorario();
+  for (var m = aMinutos(hor.apertura); m <= aMinutos(hor.cierre) - DURACION_CITA_MIN; m += 60) {
     if (m !== min && quienLibre(m)) libres.push(deMinutos(m));
   }
   libres.sort(function (a, b) { return Math.abs(aMinutos(a) - min) - Math.abs(aMinutos(b) - min); });
@@ -773,6 +850,24 @@ if (!panelPassword) {
 if (!process.env.BOT_KEY) {
   console.log('⚠️  No definiste BOT_KEY: la app de la barbería no podrá activar el bot ni mostrar el QR.');
 }
+// Envía un mensaje a un número cualquiera (recordatorios a barberos)
+async function enviarATelefono(telefono, mensaje) {
+  if (!estado.conectado || !sockActual) throw new Error('El bot no está conectado a WhatsApp');
+  let d = String(telefono).replace(/\D/g, '');
+  if (d.length === 10) d = '52' + d;
+  let cand = [d];
+  if (/^52\d{10}$/.test(d)) cand = ['521' + d.slice(2), d];
+  else if (/^521\d{10}$/.test(d)) cand = [d, '52' + d.slice(3)];
+  let jid = cand[0] + '@s.whatsapp.net';
+  for (const c of cand) {
+    try {
+      const r = await sockActual.onWhatsApp(c);
+      if (r && r[0] && r[0].exists) { jid = r[0].jid; break; }
+    } catch (e) {}
+  }
+  await sockActual.sendMessage(jid, { text: mensaje });
+}
+
 iniciarPanel({
   estado: estado,
   usuario: process.env.PANEL_USER || 'admin',
@@ -782,7 +877,8 @@ iniciarPanel({
   onLogout: cerrarSesionWhatsApp,
   onReconectar: reintentarConexion,
   onActivar: activarBot,
-  onDetener: function () { detenerBot(); }
+  onDetener: function () { detenerBot(); },
+  onEnviar: enviarATelefono
 });
 
 // Arranque: se reconecta solo si estaba encendido antes del reinicio
