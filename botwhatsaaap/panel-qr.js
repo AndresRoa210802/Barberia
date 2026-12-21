@@ -285,9 +285,11 @@ function iniciarPanel(opts) {
         }
         try {
           await onEnviar(tel, msg);
+          console.log('📨 Mensaje enviado a un barbero (' + tel.slice(-4).padStart(tel.length, '*') + ')');
           res.writeHead(200, cabeceras({ 'Content-Type': 'application/json' }));
           return res.end('{"ok":true}');
         } catch (e) {
+          console.log('📵 No se pudo enviar el mensaje al barbero: ' + (e.message || e));
           res.writeHead(503, cabeceras({ 'Content-Type': 'application/json' }));
           return res.end(JSON.stringify({ ok: false, error: e.message || 'No se pudo enviar' }));
         }

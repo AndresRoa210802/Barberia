@@ -607,10 +607,11 @@ function horaBonita(h) {
 
 // Avisa por WhatsApp (vía el bot) al barbero cuando le agendan una cita nueva
 async function avisarNuevaCita(cita) {
-  if (!cita.barberoId || !BOT_URL || !BOT_KEY) return;
+  if (!cita.barberoId) { console.log('📵 Aviso cita nueva: la cita no tiene barbero asignado'); return; }
+  if (!BOT_URL || !BOT_KEY) { console.log('📵 Aviso cita nueva: faltan BOT_URL y/o BOT_KEY en este servicio'); return; }
   let barbero = null;
   try { barbero = await db.collection('barberos').findOne({ _id: new ObjectId(cita.barberoId) }); } catch (e) {}
-  if (!barbero || !barbero.telefono) return;
+  if (!barbero || !barbero.telefono) { console.log('📵 Aviso cita nueva: el barbero ' + (barbero ? barbero.nombre : '?') + ' no tiene telefono guardado'); return; }
   const ahoraMx = ahoraEnMexico().toISOString().slice(0, 10);
   const manana = new Date(ahoraEnMexico().getTime() + 86400000).toISOString().slice(0, 10);
   let dia = cita.fecha;
@@ -619,7 +620,11 @@ async function avisarNuevaCita(cita) {
   else { const [y, m, d] = String(cita.fecha).split('-'); dia = `${d}/${m}/${y}`; }
   const servicio = cita.servicio ? `\n💈 ${cita.servicio}` : '';
   const msg = `📅 *Nueva cita*\n*${cita.clienteNombre || 'Un cliente'}* agendó para ${dia} a las *${horaBonita(cita.hora)}*` + servicio;
-  try { await llamarBotJson('POST', '/enviar', { telefono: barbero.telefono, mensaje: msg }); } catch (e) {}
+  try {
+    const r = await llamarBotJson('POST', '/enviar', { telefono: barbero.telefono, mensaje: msg });
+    console.log(r.status === 200 && r.body.ok ? '📨 Aviso de cita nueva enviado a ' + barbero.nombre
+      : '📵 Aviso cita nueva NO enviado (' + r.status + '): ' + (r.body && r.body.error || 'sin detalle'));
+  } catch (e) { console.log('📵 Aviso cita nueva NO enviado: ' + e.message); }
 }
 
 async function revisarAvisosBarberos() {
@@ -651,7 +656,10 @@ async function revisarAvisosBarberos() {
       try {
         const r = await llamarBotJson('POST', '/enviar', { telefono: barbero.telefono, mensaje: msg });
         enviado = r.status === 200 && r.body && r.body.ok;
+        console.log(enviado ? '📨 Recordatorio enviado a ' + barbero.nombre
+          : '📵 Recordatorio NO enviado (' + r.status + '): ' + (r.body && r.body.error || 'sin detalle'));
       } catch (e) {
+        console.log('📵 Recordatorio NO enviado: ' + e.message);
         if (e.codigo === 503 && (!BOT_URL || !BOT_KEY)) {   // bot no configurado: respaldo con CallMeBot
           enviarWhatsapp(barbero.telefono, msg.replace(/\*/g, ''));
           enviado = true;
