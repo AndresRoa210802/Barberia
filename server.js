@@ -508,6 +508,8 @@ app.post('/api/citas', authMiddleware, async (req, res) => {
       }
     }
   } catch (e) { console.error('No se pudo asignar el barbero al cliente:', e.message); }
+  // Aviso inmediato al barbero (no si él mismo agendó la cita); no frena la respuesta
+  if (!barberoActual(req)) avisarNuevaCita(doc).catch(() => {});
   res.json({ ok: true, id: r.insertedId.toString() });
 });
 
@@ -590,39 +592,77 @@ app.post('/api/citas/:id/llegada', authMiddleware, async (req, res) => {
   }
 });
 
-// ── Scheduler — avisos 30 min antes ─────────────────────────
-setInterval(async () => {
+// ── Scheduler — recordatorio al barbero por WhatsApp (lo manda el bot) ──
+const AVISO_BARBERO_MIN = parseInt(process.env.AVISO_BARBERO_MIN || '30', 10);
+
+function horaAMin(h) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(h || ''));
+  return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null;
+}
+function horaBonita(h) {
+  const t = horaAMin(h);
+  const hh = Math.floor(t / 60), mm = t % 60;
+  return `${hh % 12 === 0 ? 12 : hh % 12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'am' : 'pm'}`;
+}
+
+// Avisa por WhatsApp (vía el bot) al barbero cuando le agendan una cita nueva
+async function avisarNuevaCita(cita) {
+  if (!cita.barberoId || !BOT_URL || !BOT_KEY) return;
+  let barbero = null;
+  try { barbero = await db.collection('barberos').findOne({ _id: new ObjectId(cita.barberoId) }); } catch (e) {}
+  if (!barbero || !barbero.telefono) return;
+  const ahoraMx = ahoraEnMexico().toISOString().slice(0, 10);
+  const manana = new Date(ahoraEnMexico().getTime() + 86400000).toISOString().slice(0, 10);
+  let dia = cita.fecha;
+  if (cita.fecha === ahoraMx) dia = 'hoy';
+  else if (cita.fecha === manana) dia = 'mañana';
+  else { const [y, m, d] = String(cita.fecha).split('-'); dia = `${d}/${m}/${y}`; }
+  const servicio = cita.servicio ? `\n💈 ${cita.servicio}` : '';
+  const msg = `📅 *Nueva cita*\n*${cita.clienteNombre || 'Un cliente'}* agendó para ${dia} a las *${horaBonita(cita.hora)}*` + servicio;
+  try { await llamarBotJson('POST', '/enviar', { telefono: barbero.telefono, mensaje: msg }); } catch (e) {}
+}
+
+async function revisarAvisosBarberos() {
   if (!db) return;
-  try {
-    const ahora = ahoraEnMexico();
-    const hoy   = ahora.toISOString().slice(0, 10);
-    const minutos = ahora.getHours() * 60 + ahora.getMinutes();
-    const objetivo = minutos + 30;
-    const hhMM = `${String(Math.floor(objetivo / 60)).padStart(2,'0')}:${String(objetivo % 60).padStart(2,'0')}`;
+  const ahora = ahoraEnMexico();
+  const hoy = ahora.toISOString().slice(0, 10);
+  const ahoraMin = ahora.getUTCHours() * 60 + ahora.getUTCMinutes();
+  const citas = await db.collection('citas').find({
+    fecha: hoy,
+    estado: { $nin: ['cancelado', 'atendido'] },
+    avisoBarberoEnviado: { $ne: true }
+  }).toArray();
 
-    const citas = await db.collection('citas').find({
-      fecha: hoy,
-      hora:  hhMM,
-      estado: { $nin: ['cancelado', 'atendido'] },
-      avisoBarberoEnviado: { $ne: true }
-    }).toArray();
+  for (const cita of citas) {
+    const t = horaAMin(cita.hora);
+    if (t === null) continue;
+    const falta = t - ahoraMin;
+    if (falta < 0 || falta > AVISO_BARBERO_MIN) continue;   // aún no toca, o ya pasó
 
-    for (const cita of citas) {
-      if (cita.barberoId) {
-        const barbero = await db.collection('barberos').findOne({ _id: new ObjectId(cita.barberoId) });
-        if (barbero?.telefono) {
-          enviarWhatsapp(barbero.telefono,
-            `✂️ VillanosBarber: tienes cita con ${cita.clienteNombre} a las ${cita.hora}. ¡En 30 min!`
-          );
+    let barbero = null;
+    try { if (cita.barberoId) barbero = await db.collection('barberos').findOne({ _id: new ObjectId(cita.barberoId) }); } catch (e) {}
+    let enviado = false;
+    if (!barbero || !barbero.telefono) {
+      enviado = true;   // sin barbero o sin teléfono: no hay a quién avisar, no se insiste
+    } else {
+      const servicio = cita.servicio ? `\n💈 ${cita.servicio}` : '';
+      const msg = `✂️ *Recordatorio*\nTienes cita a las *${horaBonita(cita.hora)}* con *${cita.clienteNombre || 'un cliente'}*` +
+                  (falta > 0 ? ` (en ${falta} min)` : ' (ahora)') + servicio;
+      try {
+        const r = await llamarBotJson('POST', '/enviar', { telefono: barbero.telefono, mensaje: msg });
+        enviado = r.status === 200 && r.body && r.body.ok;
+      } catch (e) {
+        if (e.codigo === 503 && (!BOT_URL || !BOT_KEY)) {   // bot no configurado: respaldo con CallMeBot
+          enviarWhatsapp(barbero.telefono, msg.replace(/\*/g, ''));
+          enviado = true;
         }
+        // si el bot está configurado pero falla, se reintenta en el siguiente minuto
       }
-      await db.collection('citas').updateOne(
-        { _id: cita._id },
-        { $set: { avisoBarberoEnviado: true } }
-      );
     }
-  } catch (e) { /* silent */ }
-}, 60 * 1000);
+    if (enviado) await db.collection('citas').updateOne({ _id: cita._id }, { $set: { avisoBarberoEnviado: true } });
+  }
+}
+setInterval(() => { revisarAvisosBarberos().catch(e => console.error('Avisos barbero:', e.message)); }, 60 * 1000);
 
 // ── Google Wallet — pass genérico (JWT no firmado criptográf.) ─
 // Para producción real se necesita cuenta de Google Pay & Wallet Console
@@ -693,6 +733,30 @@ function llamarBot(metodo, ruta) {
     req.on('timeout', () => req.destroy(Object.assign(new Error('El bot no responde'), { codigo: 504 })));
     req.on('error', e => reject(Object.assign(e, { codigo: e.codigo || 502 })));
     req.end();
+  });
+}
+
+function llamarBotJson(metodo, ruta, cuerpo) {
+  return new Promise((resolve, reject) => {
+    if (!BOT_URL || !BOT_KEY)
+      return reject(Object.assign(new Error('El bot no está configurado'), { codigo: 503 }));
+    const payload = Buffer.from(JSON.stringify(cuerpo || {}));
+    const url = new URL(BOT_URL + ruta);
+    const lib = url.protocol === 'http:' ? require('http') : https;
+    const req = lib.request(url, {
+      method: metodo, timeout: 20000,
+      headers: { 'x-bot-key': BOT_KEY, 'Content-Type': 'application/json', 'Content-Length': payload.length }
+    }, resp => {
+      let data = '';
+      resp.on('data', c => { data += c; });
+      resp.on('end', () => {
+        try { resolve({ status: resp.statusCode, body: JSON.parse(data || '{}') }); }
+        catch (e) { reject(Object.assign(new Error('Respuesta inválida del bot'), { codigo: 502 })); }
+      });
+    });
+    req.on('timeout', () => req.destroy(Object.assign(new Error('El bot no responde'), { codigo: 504 })));
+    req.on('error', e => reject(Object.assign(e, { codigo: e.codigo || 502 })));
+    req.end(payload);
   });
 }
 

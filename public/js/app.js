@@ -246,7 +246,7 @@ function renderizarClientes() {
       <div class="cliente-info">
         <strong>${c.nombre}</strong>
         <span class="tel-gris">${c.telefono||''}</span>
-        ${nombreBarberoDe(c)}
+        <p>cliente de: ${nombreBarberoDe(c)}</p>
       </div>
       <div class="acciones-item">
         <button class="btn-sello" onclick="abrirSellos('${c.id}', '${c.nombre.replace(/'/g,"\\'")}', '${c.telefono||''}')">💈 Sellos</button>

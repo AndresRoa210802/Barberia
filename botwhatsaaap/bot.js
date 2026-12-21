@@ -303,7 +303,7 @@ async function procesarMensaje(sock, jid, texto) {
     conv.datos.fecha = fecha;
     conv.paso = 'pedir_hora';
     conversaciones.set(jid, conv);
-    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n\nEjemplos: _10am_, _2pm_, _3:30pm_, _15:00_');
+    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n\nEjemplos: _11am_, _2pm_, _3:30pm_, _15:00_');
   }
 
   if (conv.paso === 'pedir_hora') {
