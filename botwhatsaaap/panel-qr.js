@@ -327,4 +327,4 @@ function iniciarPanel(opts) {
   return servidor;
 }
 
-module.exports = { iniciarPanel };
+module.exports = { iniciarPanel }
