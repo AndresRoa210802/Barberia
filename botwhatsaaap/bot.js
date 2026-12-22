@@ -314,6 +314,9 @@ async function procesarMensaje(sock, jid, texto) {
     if (!fecha) return enviar(sock, jid, 'No entendi la fecha 😅\nIntenta: _manana_, _lunes_, _5 de diciembre_');
     var hoy = ahoraMX(); hoy.setHours(0,0,0,0);
     if (new Date(fecha+'T12:00:00') < hoy) return enviar(sock, jid, 'Esa fecha ya paso 😅 ¿Puedes elegir una fecha futura?');
+    var horDia = await obtenerHorario();
+    var cerr = motivoCerrado(fecha, horDia);
+    if (cerr) return enviar(sock, jid, '🚫 El *' + formatFechaBonita(fecha) + '* no abrimos (' + cerr + ').\n\n📅 ¿Para que otra *fecha*? (ej. _manana_, _lunes_)');
     conv.datos.fecha = fecha;
     conv.paso = 'pedir_hora';
     conversaciones.set(jid, conv);
@@ -445,13 +448,15 @@ var DURACION_CITA_MIN = 60;
 var horarioCache = null, horarioCacheTime = 0;
 async function obtenerHorario() {
   if (horarioCache && Date.now() - horarioCacheTime < 2 * 60 * 1000) return horarioCache;
-  var h = { apertura: '07:00', cierre: '21:00' };
+  var h = { apertura: '07:00', cierre: '21:00', descanso: [], cerrados: {} };
   try {
     var cfg = await apiGet('/api/config');
     var ok = /^\d{1,2}:\d{2}$/;
     if (cfg && cfg.horario && ok.test(cfg.horario.apertura || '') && ok.test(cfg.horario.cierre || '')) {
-      h = { apertura: cfg.horario.apertura, cierre: cfg.horario.cierre };
+      h.apertura = cfg.horario.apertura; h.cierre = cfg.horario.cierre;
     }
+    if (cfg && Array.isArray(cfg.diasDescanso)) h.descanso = cfg.diasDescanso.map(Number);
+    if (cfg && Array.isArray(cfg.diasCerrados)) cfg.diasCerrados.forEach(function (d) { if (d && d.fecha) h.cerrados[d.fecha] = d.motivo || true; });
   } catch (e) {
     console.error('No se pudo leer el horario de atencion:', e.response ? e.response.status : e.message);
     if (horarioCache) return horarioCache;
@@ -459,6 +464,15 @@ async function obtenerHorario() {
   horarioCache = h; horarioCacheTime = Date.now();
   console.log('🕐 Horario de atencion en uso: ' + h.apertura + ' a ' + h.cierre);
   return h;
+}
+// ¿Ese dia (AAAA-MM-DD) no abre el negocio? Devuelve null si abre, o un texto con el motivo.
+var NOMBRES_DIA = ['domingo','lunes','martes','miercoles','jueves','viernes','sabado'];
+function motivoCerrado(fecha, h) {
+  if (h.cerrados && h.cerrados[fecha]) return h.cerrados[fecha] === true ? 'sin servicio ese dia' : String(h.cerrados[fecha]);
+  var p = String(fecha).split('-');
+  var dia = new Date(parseInt(p[0]), parseInt(p[1]) - 1, parseInt(p[2])).getDay();
+  if (h.descanso && h.descanso.indexOf(dia) >= 0) return 'los ' + NOMBRES_DIA[dia] + 's descansamos';
+  return null;
 }
 // La cita (1 hora) debe empezar desde la apertura y terminar a mas tardar al cierre
 function fueraDeHorario(hhmm, h) {
@@ -491,6 +505,7 @@ function barberoLibre(citas, barberoId, minutos) {
 // Horas libres (en punto) de un dia: al menos un barbero libre. Si ya paso la hora, no se ofrecen.
 async function libresDelDia(fecha) {
   var h = await obtenerHorario();
+  if (motivoCerrado(fecha, h)) return [];
   var lista = await apiGet('/api/citas?fecha=' + fecha);
   var citas = (Array.isArray(lista) ? lista : []).filter(function (c) { return c.estado !== 'cancelado' && c.hora; });
   var barberos = [];
@@ -512,16 +527,21 @@ async function avisoCerrado() {
     var h = await obtenerHorario();
     var ahora = ahoraMX();
     var m = ahora.getHours() * 60 + ahora.getMinutes();
+    var motHoy = motivoCerrado(formatFecha(ahora), h);
+    if (motHoy) return '🚫 Hoy *no abrimos* (' + motHoy + '). Puedes agendar tu cita para otro dia 😊\n\n';
     if (m >= aMinutos(h.apertura) && m < aMinutos(h.cierre)) return '';   // abierto
     var cuando = 'hoy', fecha = formatFecha(ahora);
     if (m >= aMinutos(h.cierre)) {
       var man = ahoraMX(); man.setDate(man.getDate() + 1);
       cuando = 'manana'; fecha = formatFecha(man);
     }
+    var motDia = motivoCerrado(fecha, h);
     var libres = await libresDelDia(fecha);
     var txt = '🕐 Por el momento *no estamos abiertos*. Atendemos de *' + textoHorario(h) + '*.\n\n' +
               '😊 Pero puedes *agendar tu cita desde ahora*.\n';
-    if (libres.length) {
+    if (motDia) {
+      txt += '🚫 ' + (cuando === 'hoy' ? 'Hoy' : 'Manana') + ' no abrimos (' + motDia + '). Al agendar elige otro dia.\n';
+    } else if (libres.length) {
       txt += '📅 Horarios disponibles ' + cuando + ' (' + formatFechaBonita(fecha) + '):\n' +
              libres.slice(0, 8).map(function (x) { return '• ' + horaBonita(x); }).join('\n') + '\n';
     } else {
