@@ -158,9 +158,10 @@ function renderizarSelectBarberos() {
     li.className = 'item-lista';
     li.innerHTML = `
       <span class="dot-color" style="background:${b.color||'#3b82f6'}"></span>
-      <span>${b.nombre}</span>
+      <span style="${b.disponible === false ? 'opacity:.5' : ''}">${b.nombre}</span>
       <span class="tel-gris">${b.telefono||''}</span>
       <div class="acciones-item">
+        <button onclick="alternarDisponible('${b.id}')" title="Si lo apagas, el bot no ofrece a este barbero" style="font-size:12px;${b.disponible === false ? 'color:#ef5b5b' : 'color:#3ecf8e'}">${b.disponible === false ? '⚪ No disponible' : '🟢 Disponible'}</button>
         <button onclick="editarBarbero('${b.id}')">✏️</button>
         ${sesionUsuario && sesionUsuario.rol === 'admin' ? `<button onclick="eliminarBarbero('${b.id}')">🗑️</button>` : ''}
       </div>`;
@@ -199,6 +200,16 @@ function editarBarbero(id) {
   document.getElementById('barbero-color').value    = b.color || '#3b82f6';
   document.getElementById('barbero-color-tarjeta').value = b.colorTarjeta || '#d4a853';
   abrirModal('modal-barbero');
+}
+
+async function alternarDisponible(id) {
+  var b = barberosList.find(x => x.id === id);
+  if (!b) return;
+  var ahora = b.disponible === false;   // si estaba apagado, se enciende
+  try {
+    await api('/api/barberos/' + id, { method: 'PUT', body: JSON.stringify({ disponible: ahora }) });
+  } catch (e) { return alert('No se pudo cambiar: ' + (e.message || e)); }
+  await cargarBarberos();
 }
 
 async function eliminarBarbero(id) {
@@ -246,7 +257,7 @@ function renderizarClientes() {
       <div class="cliente-info">
         <strong>${c.nombre}</strong>
         <span class="tel-gris">${c.telefono||''}</span>
-        <p>cliente de: ${nombreBarberoDe(c)}</p>
+        ${nombreBarberoDe(c)}
       </div>
       <div class="acciones-item">
         <button class="btn-sello" onclick="abrirSellos('${c.id}', '${c.nombre.replace(/'/g,"\\'")}', '${c.telefono||''}')">💈 Sellos</button>

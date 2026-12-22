@@ -232,6 +232,7 @@ app.put('/api/barberos/:id', authMiddleware, async (req, res) => {
   if (mio && req.params.id !== mio) return res.status(403).json({ error: 'Solo puedes editar tu perfil' });
   const { password, ...datos } = req.body || {};
   if (password) datos.passwordHash = await bcrypt.hash(password, 10);
+  if ('disponible' in datos) datos.disponible = !(datos.disponible === false || datos.disponible === 'false');
   await db.collection('barberos').updateOne(
     { _id: new ObjectId(req.params.id) }, { $set: datos }
   );
