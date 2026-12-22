@@ -945,6 +945,23 @@ body.menu-abierto #menu-lateral { transform: none; visibility: visible; }
       <small style="color:var(--texto2)">Cada cita dura 1 hora, así que la última empieza una hora antes de cerrar.</small>
     </div>
     <div class="form-grupo">
+      <label>🚫 Días que NO abrimos (el bot no agenda esos días)</label>
+      <small style="color:var(--texto2)">Cada semana:</small>
+      <div id="cfg-descanso" style="display:flex; flex-wrap:wrap; gap:10px; margin:6px 0 12px">
+        <label><input type="checkbox" value="1"> Lun</label><label><input type="checkbox" value="2"> Mar</label>
+        <label><input type="checkbox" value="3"> Mié</label><label><input type="checkbox" value="4"> Jue</label>
+        <label><input type="checkbox" value="5"> Vie</label><label><input type="checkbox" value="6"> Sáb</label>
+        <label><input type="checkbox" value="0"> Dom</label>
+      </div>
+      <small style="color:var(--texto2)">Un día en particular (festivo, vacaciones...):</small>
+      <div style="display:flex; gap:8px; margin:6px 0; flex-wrap:wrap">
+        <input id="cfg-cerrado-fecha" type="date" style="flex:1; min-width:140px">
+        <input id="cfg-cerrado-motivo" type="text" placeholder="Motivo (opcional)" style="flex:1; min-width:140px">
+        <button type="button" class="btn-accion" onclick="agregarDiaCerrado()">Agregar</button>
+      </div>
+      <ul id="lista-dias-cerrados" class="lista-cards"></ul>
+    </div>
+    <div class="form-grupo">
       <label>CallMeBot API Key (avisos a barberos)</label>
       <input id="cfg-callmebot" type="text" placeholder="xxxx">
     </div>
@@ -1325,8 +1342,47 @@ async function cargarConfig() {
     document.getElementById('cfg-callmebot').value = '';  // nunca se muestra
     document.getElementById('cfg-apertura').value  = (cfg.horario && cfg.horario.apertura) || '09:00';
     document.getElementById('cfg-cierre').value    = (cfg.horario && cfg.horario.cierre)   || '20:00';
+    var desc = (cfg.diasDescanso || []).map(Number);
+    document.querySelectorAll('#cfg-descanso input').forEach(function (c) { c.checked = desc.indexOf(parseInt(c.value)) >= 0; });
+    diasCerradosCfg = Array.isArray(cfg.diasCerrados) ? cfg.diasCerrados : [];
+    pintarDiasCerrados();
   } catch(e) {}
   renderizarSelectBarberos();
+}
+
+var diasCerradosCfg = [];
+function pintarDiasCerrados() {
+  var ul = document.getElementById('lista-dias-cerrados');
+  if (!ul) return;
+  var hoy = new Date().toISOString().slice(0, 10);
+  diasCerradosCfg = diasCerradosCfg.filter(function (d) { return d.fecha >= hoy; }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+  ul.innerHTML = diasCerradosCfg.length ? '' : '<li class="item-lista" style="opacity:.6">Ninguno</li>';
+  diasCerradosCfg.forEach(function (d, i) {
+    var li = document.createElement('li');
+    li.className = 'item-lista';
+    var p = d.fecha.split('-');
+    li.innerHTML = '<span>' + p[2] + '/' + p[1] + '/' + p[0] + '</span><span class="tel-gris"></span><div class="acciones-item"><button type="button" onclick="quitarDiaCerrado(' + i + ')">🗑️</button></div>';
+    li.querySelector('.tel-gris').textContent = d.motivo || '';
+    ul.appendChild(li);
+  });
+}
+async function guardarDiasCerrados() {
+  await api('/api/config', { method: 'PUT', body: JSON.stringify({ diasCerrados: diasCerradosCfg }) });
+}
+async function agregarDiaCerrado() {
+  var f = document.getElementById('cfg-cerrado-fecha').value;
+  var m = document.getElementById('cfg-cerrado-motivo').value.trim();
+  if (!f) return alert('Elige la fecha');
+  if (!diasCerradosCfg.some(function (d) { return d.fecha === f; })) diasCerradosCfg.push({ fecha: f, motivo: m });
+  pintarDiasCerrados();
+  try { await guardarDiasCerrados(); } catch (e) { return alert('No se pudo guardar: ' + (e.message || e)); }
+  document.getElementById('cfg-cerrado-fecha').value = '';
+  document.getElementById('cfg-cerrado-motivo').value = '';
+}
+async function quitarDiaCerrado(i) {
+  diasCerradosCfg.splice(i, 1);
+  pintarDiasCerrados();
+  try { await guardarDiasCerrados(); } catch (e) { alert('No se pudo guardar: ' + (e.message || e)); }
 }
 
 async function guardarConfig() {
@@ -1338,7 +1394,7 @@ async function guardarConfig() {
   if (cierre <= apertura) return alert('La hora de cierre debe ser después de la de apertura');
   await api('/api/config', {
     method: 'PUT',
-    body: JSON.stringify({ negocio: { nombre, telefono }, horario: { apertura, cierre } })
+    body: JSON.stringify({ negocio: { nombre, telefono }, horario: { apertura, cierre }, diasDescanso: Array.prototype.filter.call(document.querySelectorAll('#cfg-descanso input'), function (c) { return c.checked; }).map(function (c) { return parseInt(c.value); }) })
   });
   alert('✅ Configuración guardada');
 }
