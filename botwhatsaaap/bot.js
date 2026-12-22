@@ -123,11 +123,14 @@ function ahoraMX() {
 }
 
 var intentosInit = 0;   // reinicios seguidos por fallo de sincronizacion inicial
-var barberosCache = null, barberosCacheTime = 0;
+var barberosCache = null, barberosCacheTime = 0, barberosTotal = 0;
+// Solo los barberos que estan "Disponibles" (cada uno lo enciende o apaga en la app)
 async function obtenerBarberos() {
   var ahora = Date.now();
-  if (barberosCache && ahora - barberosCacheTime < 5 * 60 * 1000) return barberosCache;
-  barberosCache = await apiGet('/api/barberos');
+  if (barberosCache && ahora - barberosCacheTime < 60 * 1000) return barberosCache;
+  var todos = await apiGet('/api/barberos');
+  barberosTotal = Array.isArray(todos) ? todos.length : 0;
+  barberosCache = (Array.isArray(todos) ? todos : []).filter(function (b) { return b.disponible !== false; });
   barberosCacheTime = ahora;
   return barberosCache;
 }
@@ -315,7 +318,7 @@ async function procesarMensaje(sock, jid, texto) {
     conv.paso = 'pedir_hora';
     conversaciones.set(jid, conv);
     var horPide = await obtenerHorario();
-    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n_Atendemos de ' + textoHorario(horPide) + '_\n\nEjemplos: _11am_, _2pm_, _3:30pm_, _15:00_');
+    return enviar(sock, jid, '📅 *' + formatFechaBonita(fecha) + '*\n\n⏰ ¿A que *hora*?\n_Atendemos de ' + textoHorario(horPide) + '_\n\nEjemplos: _10am_, _2pm_, _3:30pm_, _15:00_');
   }
 
   if (conv.paso === 'pedir_hora') {
@@ -328,6 +331,10 @@ async function procesarMensaje(sock, jid, texto) {
     conversaciones.set(jid, conv);
     try {
       var barberos = await obtenerBarberos();
+      if (!barberos.length && barberosTotal > 0) {
+        conversaciones.delete(jid);
+        return enviar(sock, jid, '😕 Por el momento no hay barberos disponibles para agendar.\nIntenta mas tarde o escribenos manana. ¡Gracias!');
+      }
       if (!barberos.length) {
         conv.datos.barberoId = ''; conv.datos.barberoNombre = 'Cualquier barbero';
         return pasarAConfirmacion(sock, jid, conv);
